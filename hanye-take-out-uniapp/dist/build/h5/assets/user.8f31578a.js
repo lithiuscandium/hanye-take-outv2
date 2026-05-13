@@ -1,0 +1,1 @@
+import{$ as e,r,p as s,aj as t}from"./index-61ad118d.js";const a=e("member",(()=>{const e=r();return{profile:e,setProfile:r=>{e.value=r},clearProfile:()=>{e.value=void 0}}}),{persist:{storage:{getItem:e=>s(e),setItem:(e,r)=>t(e,r)}}});export{a as u};

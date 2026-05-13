@@ -50,6 +50,13 @@
           <image class="to_right" src="../../static/icon/toRight.png"></image>
         </view>
       </view>
+      <view class="bottom_text danger" @click="logout">
+        <image class="icon" src="../../static/icon/my.png"></image>
+        <view class="text_left">退出登录</view>
+        <view class="right_image">
+          <image class="to_right" src="../../static/icon/toRight.png"></image>
+        </view>
+      </view>
     </view>
     <view class="history_content">
       <view class="title">最近订单</view>
@@ -152,6 +159,10 @@ const loadPageData = async () => {
     uni.reLaunch({url: '/pages/login/login'})
     return
   }
+  if (currentProfile.role === 'RIDER') {
+    uni.reLaunch({url: '/pages/rider/rider'})
+    return
+  }
   user.id = currentProfile.id
   console.log('userStore', userStore.profile)
   await getUserInfo(user.id)
@@ -246,6 +257,19 @@ const goRiderPanel = () => {
 const goMyself = () => {
   uni.navigateTo({
     url: '/pages/updateMy/updateMy',
+  })
+}
+
+const logout = () => {
+  uni.showModal({
+    title: '退出登录',
+    content: '确认退出当前账号吗？',
+    success: (res) => {
+      if (!res.confirm) return
+      userStore.clearProfile()
+      uni.removeStorageSync('login_redirect_url')
+      uni.reLaunch({ url: '/pages/login/login' })
+    },
   })
 }
 </script>
@@ -352,6 +376,12 @@ const goMyself = () => {
         right: 6rpx;
         transform: translateY(-50%);
       }
+    }
+  }
+  .bottom_text.danger {
+    .text_left {
+      color: #ef4444;
+      font-weight: 600;
     }
   }
 }

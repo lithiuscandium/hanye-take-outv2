@@ -3,6 +3,7 @@
   "usingComponents": {
     "uni-countdown": "../../node-modules/@dcloudio/uni-ui/lib/uni-countdown/uni-countdown",
     "push-msg": "../../components/message/pushMsg",
-    "campus-graph-canvas": "../../components/campus/CampusGraphCanvas"
+    "campus-graph-canvas": "../../components/campus/CampusGraphCanvas",
+    "rider-replay-panel": "../../components/rider/RiderReplayPanel"
   }
 }

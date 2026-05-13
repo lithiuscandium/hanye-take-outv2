@@ -1,0 +1,1 @@
+import{$ as s,r}from"./index-61ad118d.js";const a=s("address",(()=>{const s=r(""),a=r("请依据实际情况填写，避免浪费");return{addressBackUrl:s,defaultCook:a,updateAddressBackUrl:function(r){s.value=r}}}));export{a as u};

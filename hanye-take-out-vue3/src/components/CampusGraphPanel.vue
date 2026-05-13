@@ -526,6 +526,9 @@ const dynamicMainRider = computed(() => {
   if (Number(props.graph?.dispatchStatus) !== 1) {
     return undefined
   }
+  if (String(props.graph?.positionSource || '').toUpperCase() === 'REPORT') {
+    return undefined
+  }
   const riderId = focusRiderId.value
   if (riderId < 0) {
     return undefined
@@ -572,7 +575,7 @@ const dynamicMainRider = computed(() => {
 })
 
 const riderMarkers = computed<RiderMarker[]>(() => {
-  const riders = props.graph?.riders || []
+  const riders = (props.graph?.riders || []).filter((item) => Number(item.online ?? 1) === 1)
   const markers: RiderMarker[] = []
   const dynamic = dynamicMainRider.value
   const dynamicRiderId = dynamic ? Number(dynamic.rider.riderId) : -1
@@ -713,7 +716,7 @@ const nodeRoofColor = (nodeType?: string) => {
   return '#64748b'
 }
 
-const edgeLabel = (edge: CampusGraphEdgeVO) => `${edge.distanceM || 0}m / ${edge.costTimeSec || 0}s`
+const edgeLabel = (edge: CampusGraphEdgeVO) => `${edge.distanceM || 0}m`
 
 const routeText = computed(() => {
   if (props.graph?.routeText) {
@@ -866,9 +869,9 @@ const routeText = computed(() => {
 <style scoped lang="less">
 .campus-graph-panel {
   width: 100%;
-  border: 1px solid #d7e9ee;
+  border: 1px solid var(--client-border, #d7e9ee);
   border-radius: 8px;
-  background: linear-gradient(180deg, #fafdff 0%, #f6fbff 100%);
+  background: linear-gradient(180deg, var(--client-card-bg, #ffffff) 0%, var(--client-card-soft, #f8fbff) 100%);
   padding: 12px;
 
   .graph-stage {
@@ -899,7 +902,7 @@ const routeText = computed(() => {
     padding: 6px 8px;
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.92);
-    border: 1px solid #dbeafe;
+    border: 1px solid var(--client-border, #dbeafe);
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
   }
 
@@ -908,7 +911,7 @@ const routeText = computed(() => {
     height: 24px;
     border: 1px solid #cfe0ff;
     background: #ffffff;
-    color: #1e40af;
+    color: var(--client-accent-deep, #1e40af);
     border-radius: 6px;
     font-size: 12px;
     font-weight: 600;

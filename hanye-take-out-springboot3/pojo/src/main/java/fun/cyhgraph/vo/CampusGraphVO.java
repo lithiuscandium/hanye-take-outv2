@@ -39,6 +39,11 @@ public class CampusGraphVO implements Serializable {
      */
     private Long serverTimeMs;
 
+    /**
+     * 位置来源：REPORT（骑手端上报）/ SIM（服务端模拟）
+     */
+    private String positionSource;
+
     private String routeText;
 
     @Builder.Default

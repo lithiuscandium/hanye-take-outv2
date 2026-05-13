@@ -38,11 +38,19 @@ public class UserServiceImpl implements UserService {
      * @return
      */
     public User wxLogin(UserLoginDTO userLoginDTO) {
+        if (userLoginDTO == null || userLoginDTO.getCode() == null || userLoginDTO.getCode().isBlank()) {
+            throw new LoginFailedException("登录凭证为空");
+        }
         // 调用私有方法，其中利用HttpClient来调用微信API服务，获取openid
-        String openid = getOpenId(userLoginDTO.getCode());
+        String code = userLoginDTO.getCode();
+        String openid = getOpenId(code);
+        // H5 浏览器模式下使用本地生成的 h5_xxx 作为模拟 openid
+        if (openid == null && code.startsWith("h5_")) {
+            openid = code;
+        }
         // 判断openid是否为空，如果为空表示登录失败，抛出业务异常
-        if (openid == null) {
-            throw new LoginFailedException(MessageConstant.LOGIN_FAILED);
+        if (openid == null || openid.isBlank()) {
+            throw new LoginFailedException("登录失败，请刷新页面后重试");
         }
         // 判断当前用户是否为新用户
         User user = userMapper.getByOpenid(openid);
@@ -83,17 +91,23 @@ public class UserServiceImpl implements UserService {
      * @return
      */
     private String getOpenId(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
         // 调用微信接口服务，获得当前微信用户的openid
         Map<String, String> map = new HashMap<>();
         map.put("appid", weChatProperties.getAppid());
         map.put("secret", weChatProperties.getSecret());
         map.put("js_code", code);
         map.put("grant_type", "authorization_code");
-        // 利用HttpClient来调用微信的API服务，得到序列化好的json
-        String json = HttpClientUtil.doGet(WX_LOGIN, map); // 需自定义HttpClientUtil工具类
-        // 解析返回的json对象，并抽取其中的openid
-        JSONObject jsonObject = JSON.parseObject(json);
-        String openid = jsonObject.getString("openid");
-        return openid;
+        try {
+            // 利用HttpClient来调用微信的API服务，得到序列化好的json
+            String json = HttpClientUtil.doGet(WX_LOGIN, map); // 需自定义HttpClientUtil工具类
+            // 解析返回的json对象，并抽取其中的openid
+            JSONObject jsonObject = JSON.parseObject(json);
+            return jsonObject.getString("openid");
+        } catch (Exception ex) {
+            return null;
+        }
     }
 }

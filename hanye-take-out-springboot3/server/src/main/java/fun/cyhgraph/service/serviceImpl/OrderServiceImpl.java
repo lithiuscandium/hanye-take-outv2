@@ -26,11 +26,11 @@ import fun.cyhgraph.vo.OrderVO;
 import fun.cyhgraph.vo.DispatchDetailVO;
 import fun.cyhgraph.websocket.WebSocketServer;
 import lombok.extern.slf4j.Slf4j;
-import org.aspectj.weaver.ast.Or;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import java.math.BigDecimal;
@@ -56,9 +56,6 @@ public class OrderServiceImpl implements OrderService {
     @Autowired
     private WeChatPayUtil weChatPayUtil;
     @Autowired
-    private UserMapper userMapper;
-    private Order order;
-    @Autowired
     private WebSocketServer webSocketServer;
     @Autowired
     private DispatchService dispatchService;
@@ -74,6 +71,7 @@ public class OrderServiceImpl implements OrderService {
      * @param orderSubmitDTO
      * @return
      */
+    @Transactional(rollbackFor = Exception.class)
     public OrderSubmitVO submit(OrderSubmitDTO orderSubmitDTO) {
         Integer userId = BaseContext.getCurrentId();
         // 1、查询校验地址情况
@@ -108,7 +106,6 @@ public class OrderServiceImpl implements OrderService {
         order.setStatus(Order.PENDING_PAYMENT); // 刚下单提交，此时是待付款状态
         order.setPayStatus(Order.UN_PAID); // 未支付
         order.setOrderTime(LocalDateTime.now());
-        this.order = order;
         // 4、向订单表插入1条数据
         orderMapper.insert(order);
         // 订单明细数据
@@ -125,7 +122,12 @@ public class OrderServiceImpl implements OrderService {
         // 6、清理购物车中的数据
         cartMapper.delete(userId);
         // 7、自动派单（基础版：评分 + 最短路）
-        dispatchService.autoAssignOrder(order);
+        try {
+            dispatchService.autoAssignOrder(order);
+        } catch (Exception ex) {
+            // 下单主链路不因派单异常失败，避免影响用户支付
+            log.error("dispatch failed after order submit, orderId={}", order.getId(), ex);
+        }
         // 7、封装返回结果
         OrderSubmitVO orderSubmitVO = OrderSubmitVO.builder()
                 .id(order.getId())
@@ -198,6 +200,7 @@ public class OrderServiceImpl implements OrderService {
      *
      * @param id
      */
+    @Transactional(rollbackFor = Exception.class)
     public void userCancelById(Integer id) throws Exception {
         // 根据id查询订单
         Order ordersDB = orderMapper.getById(id);
@@ -270,10 +273,21 @@ public class OrderServiceImpl implements OrderService {
      * @param orderPaymentDTO
      * @return
      */
+    @Transactional(rollbackFor = Exception.class)
     public OrderPaymentVO payment(OrderPaymentDTO orderPaymentDTO) {
-        // 当前登录用户id
+        if (orderPaymentDTO == null
+                || orderPaymentDTO.getOrderNumber() == null
+                || orderPaymentDTO.getOrderNumber().isBlank()) {
+            throw new OrderBusinessException("订单号不能为空");
+        }
         Integer userId = BaseContext.getCurrentId();
-        User user = userMapper.getById(userId);
+        Order targetOrder = orderMapper.getByNumber(orderPaymentDTO.getOrderNumber());
+        if (targetOrder == null
+                || targetOrder.getUserId() == null
+                || !targetOrder.getUserId().equals(userId)) {
+            throw new OrderBusinessException(MessageConstant.ORDER_NOT_FOUND);
+        }
+
         // 调用微信支付接口，生成预支付交易单
         // 暂时不做，而是把 weChatUtils 里相关的参数设置好，让后续代码不出问题
         JSONObject jsonObject = new JSONObject();
@@ -281,22 +295,31 @@ public class OrderServiceImpl implements OrderService {
         // 抽取 paySuccess 的代码：不搞支付，修改订单状态后直接更新数据库，并返回给前端
         OrderPaymentVO vo = jsonObject.toJavaObject(OrderPaymentVO.class);
         vo.setPackageStr(jsonObject.getString("package"));
-        Integer OrderPaidStatus = Order.PAID; // 支付状态，已支付
-        Integer OrderStatus = Order.TO_BE_CONFIRMED;  // 订单状态，待接单
-        LocalDateTime checkOutTime = LocalDateTime.now(); // 更新支付时间
-        orderMapper.updateStatus(OrderStatus, OrderPaidStatus, checkOutTime, this.order.getId());
 
-        // 由于跳过了微信支付，因此没有通过微信来调用paySuccess方法，所以把里面的消息提醒方法抽出来放到这里！
-        // 通过websocket向客户端浏览器推送消息 type orderId content
-        Map map = new HashMap();
-        map.put("type", 1); // 消息类型，1表示来单提醒（2表示客户催单）
-        map.put("orderId", this.order.getId());
-        map.put("content", "订单号：" + this.order.getNumber());
-        String json = JSON.toJSONString(map);
-        log.info("发给商家端啊！：{}", map);
-        webSocketServer.sendToAllClient(json);
+        if (Order.PENDING_PAYMENT.equals(targetOrder.getStatus())) {
+            Integer orderPaidStatus = Order.PAID; // 支付状态，已支付
+            Integer orderStatus = Order.TO_BE_CONFIRMED;  // 订单状态，待接单
+            LocalDateTime checkOutTime = LocalDateTime.now(); // 更新支付时间
+            orderMapper.updateStatus(orderStatus, orderPaidStatus, checkOutTime, targetOrder.getId());
 
-        return vo;
+            // 由于跳过了微信支付，因此没有通过微信来调用paySuccess方法，所以把里面的消息提醒方法抽出来放到这里！
+            // 通过websocket向客户端浏览器推送消息 type orderId content
+            Map map = new HashMap();
+            map.put("type", 1); // 消息类型，1表示来单提醒（2表示客户催单）
+            map.put("orderId", targetOrder.getId());
+            map.put("content", "订单号：" + targetOrder.getNumber());
+            String json = JSON.toJSONString(map);
+            log.info("发给商家端啊！：{}", map);
+            webSocketServer.sendToAllClient(json);
+            return vo;
+        }
+
+        if (targetOrder.getPayStatus() != null && targetOrder.getPayStatus().equals(Order.PAID)) {
+            // 已支付场景保持幂等，避免重复点击报错
+            return vo;
+        }
+        throw new OrderBusinessException(MessageConstant.ORDER_STATUS_ERROR);
+
     }
 
     /**
@@ -349,6 +372,7 @@ public class OrderServiceImpl implements OrderService {
      *
      * @param orderRejectionDTO
      */
+    @Transactional(rollbackFor = Exception.class)
     public void reject(OrderRejectionDTO orderRejectionDTO) {
         Integer orderId = orderRejectionDTO.getId();
         Order orderDB = orderMapper.getById(orderId);
@@ -374,6 +398,7 @@ public class OrderServiceImpl implements OrderService {
      *
      * @param orderCancelDTO
      */
+    @Transactional(rollbackFor = Exception.class)
     public void cancel(OrderCancelDTO orderCancelDTO) {
         Integer orderId = orderCancelDTO.getId();
         Order orderDB = orderMapper.getById(orderId);
@@ -394,6 +419,7 @@ public class OrderServiceImpl implements OrderService {
      *
      * @param id
      */
+    @Transactional(rollbackFor = Exception.class)
     public void delivery(Integer id) {
         Order orderDB = orderMapper.getById(id);
         // 订单存在 且 状态为3已接单，才能进行派送操作
@@ -412,6 +438,7 @@ public class OrderServiceImpl implements OrderService {
      *
      * @param id
      */
+    @Transactional(rollbackFor = Exception.class)
     public void complete(Integer id) {
         Order orderDB = orderMapper.getById(id);
         // 订单存在 且 状态为4派送中，才能进行完成操作

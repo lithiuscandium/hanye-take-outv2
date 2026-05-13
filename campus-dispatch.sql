@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS rider (
     id INT PRIMARY KEY AUTO_INCREMENT,
     name VARCHAR(64) NOT NULL,
     phone VARCHAR(16) NULL,
-    status TINYINT NOT NULL DEFAULT 1 COMMENT '1在线 0离线',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '1在线 0离线',
     max_load INT NOT NULL DEFAULT 2 COMMENT '最大并单数',
     speed_mps DECIMAL(6, 2) NOT NULL DEFAULT 4.00 COMMENT '速度 米/秒',
     current_node_id INT NULL COMMENT '当前所在节点',
@@ -12,6 +12,36 @@ CREATE TABLE IF NOT EXISTS rider (
     update_time DATETIME NOT NULL DEFAULT NOW(),
     UNIQUE KEY uk_rider_phone (phone)
 );
+
+SET @stmt = IF(
+    EXISTS(
+        SELECT 1
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'rider'
+          AND COLUMN_NAME = 'wx_openid'
+    ),
+    'SELECT 1',
+    'ALTER TABLE rider ADD COLUMN wx_openid VARCHAR(64) NULL COMMENT ''绑定微信openid'''
+);
+PREPARE s_r1 FROM @stmt;
+EXECUTE s_r1;
+DEALLOCATE PREPARE s_r1;
+
+SET @stmt = IF(
+    EXISTS(
+        SELECT 1
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'rider'
+          AND COLUMN_NAME = 'bind_code'
+    ),
+    'SELECT 1',
+    'ALTER TABLE rider ADD COLUMN bind_code VARCHAR(32) NULL COMMENT ''首次绑定码'''
+);
+PREPARE s_r2 FROM @stmt;
+EXECUTE s_r2;
+DEALLOCATE PREPARE s_r2;
 
 CREATE TABLE IF NOT EXISTS campus_node (
     id INT PRIMARY KEY AUTO_INCREMENT,
@@ -53,6 +83,17 @@ CREATE TABLE IF NOT EXISTS dispatch_task (
     update_time DATETIME NOT NULL DEFAULT NOW(),
     KEY idx_dispatch_order_id (order_id),
     KEY idx_dispatch_rider_id (rider_id)
+);
+
+CREATE TABLE IF NOT EXISTS dispatch_track_point (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    order_id INT NOT NULL,
+    rider_id INT NOT NULL,
+    node_id INT NOT NULL,
+    report_time DATETIME NOT NULL DEFAULT NOW(),
+    create_time DATETIME NOT NULL DEFAULT NOW(),
+    KEY idx_dtp_order_rider (order_id, rider_id),
+    KEY idx_dtp_report_time (report_time)
 );
 
 SET @stmt = IF(
@@ -132,12 +173,12 @@ status = VALUES(status),
 update_time = NOW();
 
 INSERT INTO rider (id, name, phone, status, max_load, speed_mps, current_node_id, create_time, update_time) VALUES
-(1, '骑手-阿东', '13810000001', 1, 2, 4.30, 5, NOW(), NOW()),
-(2, '骑手-小白', '13810000002', 1, 2, 4.05, 7, NOW(), NOW()),
-(3, '骑手-阿成', '13810000003', 1, 3, 4.15, 9, NOW(), NOW()),
-(4, '骑手-阿良', '13810000004', 1, 2, 3.95, 10, NOW(), NOW()),
-(5, '骑手-阿泽', '13810000005', 1, 2, 4.00, 8, NOW(), NOW()),
-(6, '骑手-阿宁', '13810000006', 1, 2, 4.10, 11, NOW(), NOW()),
+(1, '骑手-阿东', '13810000001', 0, 2, 4.30, 5, NOW(), NOW()),
+(2, '骑手-小白', '13810000002', 0, 2, 4.05, 7, NOW(), NOW()),
+(3, '骑手-阿成', '13810000003', 0, 3, 4.15, 9, NOW(), NOW()),
+(4, '骑手-阿良', '13810000004', 0, 2, 3.95, 10, NOW(), NOW()),
+(5, '骑手-阿泽', '13810000005', 0, 2, 4.00, 8, NOW(), NOW()),
+(6, '骑手-阿宁', '13810000006', 0, 2, 4.10, 11, NOW(), NOW()),
 (7, '骑手-阿越', '13810000007', 0, 2, 4.00, 6, NOW(), NOW())
 ON DUPLICATE KEY UPDATE
 name = VALUES(name),
@@ -146,6 +187,10 @@ max_load = VALUES(max_load),
 speed_mps = VALUES(speed_mps),
 current_node_id = VALUES(current_node_id),
 update_time = NOW();
+
+UPDATE rider
+SET bind_code = CONCAT('RIDER', LPAD(id, 4, '0'))
+WHERE bind_code IS NULL OR bind_code = '';
 
 INSERT INTO address_book
 (user_id, consignee, phone, gender, province_code, province_name, city_code, city_name, district_code, district_name, detail, label, is_default, campus_node_id, is_public)

@@ -18,6 +18,10 @@ public class User implements Serializable {
     private String name;
     private String openid;
     private String phone;
+    /**
+     * H5 账号登录密码（SHA-256）
+     */
+    private String password;
     private Integer gender;
     private String idNumber;
     private String pic;

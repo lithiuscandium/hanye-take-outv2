@@ -27,6 +27,15 @@ public interface DispatchTaskMapper {
     @Select("select * from dispatch_task where rider_id = #{riderId} and status in (0, 1) order by id desc limit 1")
     DispatchTask getActiveByRiderId(Integer riderId);
 
+    @Select("select * from dispatch_task where rider_id = #{riderId} and status = 0 order by assign_time asc, id asc")
+    List<DispatchTask> listPendingByRiderId(Integer riderId);
+
+    @Select("select * from dispatch_task where rider_id = #{riderId} and status in (0, 1) order by status desc, assign_time asc, id asc")
+    List<DispatchTask> listActiveQueueByRiderId(Integer riderId);
+
+    @Select("select * from dispatch_task where order_id = #{orderId} and rider_id = #{riderId} order by id desc limit 1")
+    DispatchTask getByOrderIdAndRiderId(@Param("orderId") Integer orderId, @Param("riderId") Integer riderId);
+
     @Select("select * from dispatch_task where status = #{status}")
     List<DispatchTask> listByStatus(Integer status);
 
@@ -35,6 +44,12 @@ public interface DispatchTaskMapper {
 
     @Update("update dispatch_task set progress_index = #{progressIndex} where id = #{id}")
     void updateProgress(DispatchTask dispatchTask);
+
+    @Update("update dispatch_task set progress_index = #{progressIndex}, update_time = now() where id = #{id}")
+    void updateProgressAndTouch(DispatchTask dispatchTask);
+
+    @Update("update dispatch_task set update_time = now() where id = #{id}")
+    void touchById(Integer id);
 
     @Update("update dispatch_task set rider_id = #{riderId}, assign_score = #{assignScore}, eta_sec = #{etaSec}, route_node_ids = #{routeNodeIds}, progress_index = #{progressIndex}, update_time = now() where id = #{id}")
     void updateAssignInfo(DispatchTask dispatchTask);

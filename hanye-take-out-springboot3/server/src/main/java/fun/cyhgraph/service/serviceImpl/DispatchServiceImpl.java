@@ -5,6 +5,7 @@ import fun.cyhgraph.constant.MessageConstant;
 import fun.cyhgraph.entity.CampusEdge;
 import fun.cyhgraph.entity.CampusNode;
 import fun.cyhgraph.entity.DispatchTask;
+import fun.cyhgraph.entity.DispatchTrackPoint;
 import fun.cyhgraph.entity.Order;
 import fun.cyhgraph.entity.Rider;
 import fun.cyhgraph.entity.AddressBook;
@@ -13,6 +14,7 @@ import fun.cyhgraph.mapper.AddressBookMapper;
 import fun.cyhgraph.mapper.CampusEdgeMapper;
 import fun.cyhgraph.mapper.CampusNodeMapper;
 import fun.cyhgraph.mapper.DispatchTaskMapper;
+import fun.cyhgraph.mapper.DispatchTrackPointMapper;
 import fun.cyhgraph.mapper.OrderMapper;
 import fun.cyhgraph.mapper.RiderMapper;
 import fun.cyhgraph.service.DispatchService;
@@ -20,6 +22,7 @@ import fun.cyhgraph.vo.CampusPointVO;
 import fun.cyhgraph.vo.DispatchDetailVO;
 import fun.cyhgraph.vo.DispatchRiderCandidateVO;
 import fun.cyhgraph.vo.OrderTrackVO;
+import fun.cyhgraph.vo.TrackReplayPointVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -45,6 +48,11 @@ public class DispatchServiceImpl implements DispatchService {
     private static final String NODE_TYPE_SHOP = "SHOP";
     private static final String NODE_TYPE_DROPOFF = "DROPOFF";
     private static final int AUTO_COMPLETE_DELAY_SEC = 15;
+    private static final int DEFAULT_EDGE_DISTANCE_M = 200;
+    private static final double DEFAULT_RIDER_SPEED_MPS = 4.0;
+    private static final int ACTIVE_LOAD_PENALTY_SEC = 300;
+    private static final int OVERLOAD_PENALTY_SEC = 1800;
+    private static final int DEFAULT_MAX_LOAD = 1;
 
     @Autowired
     private RiderMapper riderMapper;
@@ -54,6 +62,8 @@ public class DispatchServiceImpl implements DispatchService {
     private CampusEdgeMapper campusEdgeMapper;
     @Autowired
     private DispatchTaskMapper dispatchTaskMapper;
+    @Autowired
+    private DispatchTrackPointMapper dispatchTrackPointMapper;
     @Autowired
     private OrderMapper orderMapper;
     @Autowired
@@ -174,17 +184,36 @@ public class DispatchServiceImpl implements DispatchService {
                 continue;
             }
             List<Integer> routeNodeIds = resolveRouteNodeIds(task);
-            int progressIndex = resolveProgressIndexByElapsed(task, routeNodeIds, activeEdges);
-            if (task.getProgressIndex() == null || progressIndex != task.getProgressIndex()) {
+            int progressIndex = task.getProgressIndex() == null ? 0 : task.getProgressIndex();
+            int originalProgressIndex = progressIndex;
+            Rider rider = riderMapper.getById(task.getRiderId());
+            boolean progressedByHeartbeat = false;
+            if (rider != null && rider.getCurrentNodeId() != null) {
+                int reportIdx = routeNodeIds.indexOf(rider.getCurrentNodeId());
+                if (reportIdx >= 0 && reportIdx > progressIndex) {
+                    progressIndex = reportIdx;
+                    progressedByHeartbeat = true;
+                }
+            }
+
+            // 骑手心跳优先；若心跳未推进，则按路线距离/骑手速度做兜底推进，避免模拟任务卡死
+            if (!progressedByHeartbeat) {
+                int elapsedProgress = resolveProgressIndexByElapsed(task, rider, routeNodeIds, activeEdges);
+                if (elapsedProgress > progressIndex) {
+                    progressIndex = elapsedProgress;
+                }
+            }
+
+            if (task.getProgressIndex() == null || progressIndex > task.getProgressIndex()) {
                 task.setProgressIndex(progressIndex);
                 dispatchTaskMapper.updateProgress(task);
             }
-            syncRiderNodeByProgress(task, routeNodeIds, progressIndex);
-
+            if (progressIndex > originalProgressIndex) {
+                syncRiderNodeByProgress(task, routeNodeIds, progressIndex);
+            }
             int finalIndex = Math.max(0, routeNodeIds.size() - 1);
             long elapsedSec = resolveElapsedSec(task);
-            long routeTotalSec = resolveRouteTotalSec(routeNodeIds, activeEdges);
-            if (progressIndex >= finalIndex && elapsedSec >= routeTotalSec + AUTO_COMPLETE_DELAY_SEC) {
+            if (progressIndex >= finalIndex && elapsedSec >= AUTO_COMPLETE_DELAY_SEC) {
                 markOrderCompletedByDispatch(task, finalIndex);
             }
         }
@@ -198,6 +227,7 @@ public class DispatchServiceImpl implements DispatchService {
                     .orderId(orderId)
                     .dispatchStatus(-1)
                     .routePoints(new ArrayList<>())
+                    .replayPoints(new ArrayList<>())
                     .build();
         }
 
@@ -213,22 +243,15 @@ public class DispatchServiceImpl implements DispatchService {
             routeNodeIds.add(task.getDropoffNodeId());
         }
 
-        List<CampusEdge> activeEdges = campusEdgeMapper.listActive();
         Integer progressIndex = task.getProgressIndex() == null ? 0 : task.getProgressIndex();
-        if (task.getStatus() != null && task.getStatus().equals(DispatchTask.DELIVERING)) {
-            int timeProgressIndex = resolveProgressIndexByElapsed(task, routeNodeIds, activeEdges);
-            progressIndex = Math.max(progressIndex, timeProgressIndex);
-            if (!progressIndex.equals(task.getProgressIndex())) {
+        Rider rider = riderMapper.getById(task.getRiderId());
+        if (rider != null && rider.getCurrentNodeId() != null) {
+            int reportIdx = routeNodeIds.indexOf(rider.getCurrentNodeId());
+            if (reportIdx >= 0 && reportIdx > progressIndex) {
+                progressIndex = reportIdx;
                 task.setProgressIndex(progressIndex);
                 dispatchTaskMapper.updateProgress(task);
             }
-        }
-
-        Rider rider = riderMapper.getById(task.getRiderId());
-        if (rider != null && !routeNodeIds.isEmpty()) {
-            int safeIdx = Math.max(0, Math.min(progressIndex, routeNodeIds.size() - 1));
-            rider.setCurrentNodeId(routeNodeIds.get(safeIdx));
-            riderMapper.updateCurrentNode(rider);
         }
 
         List<CampusPointVO> routePoints = new ArrayList<>();
@@ -242,13 +265,15 @@ public class DispatchServiceImpl implements DispatchService {
         CampusNode shopNode = nodeMap.get(task.getShopNodeId());
         CampusNode dropoffNode = nodeMap.get(task.getDropoffNodeId());
         CampusNode riderNode = null;
-        if (!routeNodeIds.isEmpty()) {
+        if (rider != null && rider.getCurrentNodeId() != null) {
+            riderNode = nodeMap.get(rider.getCurrentNodeId());
+        }
+        if (riderNode == null && !routeNodeIds.isEmpty()) {
             int safeIdx = Math.max(0, Math.min(progressIndex, routeNodeIds.size() - 1));
             riderNode = nodeMap.get(routeNodeIds.get(safeIdx));
         }
-        if (riderNode == null && rider != null) {
-            riderNode = nodeMap.get(rider.getCurrentNodeId());
-        }
+
+        List<TrackReplayPointVO> replayPoints = buildReplayPoints(task, nodeMap, routeNodeIds);
 
         return OrderTrackVO.builder()
                 .orderId(orderId)
@@ -262,28 +287,56 @@ public class DispatchServiceImpl implements DispatchService {
                 .dropoffPoint(dropoffNode == null ? null : toPoint(dropoffNode))
                 .riderPoint(riderNode == null ? null : toPoint(riderNode))
                 .routePoints(routePoints)
+                .replayPoints(replayPoints)
                 .build();
     }
 
-    private int resolveProgressIndexByElapsed(DispatchTask task, List<Integer> routeNodeIds, List<CampusEdge> activeEdges) {
+    private int resolveProgressIndexByElapsed(DispatchTask task, Rider rider, List<Integer> routeNodeIds, List<CampusEdge> activeEdges) {
         if (CollectionUtils.isEmpty(routeNodeIds) || routeNodeIds.size() == 1) {
             return 0;
         }
         long elapsedSec = resolveElapsedSec(task);
-        long acc = 0;
+        double elapsedDistanceM = elapsedSec * resolveRiderSpeedMps(rider);
+        double accDistanceM = 0;
         int idx = 0;
         for (int i = 0; i < routeNodeIds.size() - 1; i++) {
             Integer from = routeNodeIds.get(i);
             Integer to = routeNodeIds.get(i + 1);
-            int edgeSec = resolveEdgeCostSec(from, to, activeEdges);
-            if (elapsedSec >= acc + edgeSec) {
+            int edgeDistanceM = resolveEdgeDistanceM(from, to, activeEdges);
+            if (elapsedDistanceM + 1e-6 >= accDistanceM + edgeDistanceM) {
                 idx = i + 1;
-                acc += edgeSec;
+                accDistanceM += edgeDistanceM;
             } else {
                 break;
             }
         }
         return idx;
+    }
+
+    private List<TrackReplayPointVO> buildReplayPoints(DispatchTask task,
+                                                       Map<Integer, CampusNode> nodeMap,
+                                                       List<Integer> routeNodeIds) {
+        List<TrackReplayPointVO> replayPoints = new ArrayList<>();
+        if (task == null || task.getOrderId() == null || task.getRiderId() == null) {
+            return replayPoints;
+        }
+        List<DispatchTrackPoint> points = dispatchTrackPointMapper.listByOrderIdAndRiderId(task.getOrderId(), task.getRiderId());
+        if (!CollectionUtils.isEmpty(points)) {
+            int seq = 1;
+            for (DispatchTrackPoint point : points) {
+                CampusNode node = nodeMap.get(point.getNodeId());
+                replayPoints.add(toReplayPointVO(seq, point.getNodeId(), node, point.getReportTime()));
+                seq++;
+            }
+            return replayPoints;
+        }
+        LocalDateTime base = task.getAssignTime() == null ? LocalDateTime.now() : task.getAssignTime();
+        for (int i = 0; i < routeNodeIds.size(); i++) {
+            Integer nodeId = routeNodeIds.get(i);
+            CampusNode node = nodeMap.get(nodeId);
+            replayPoints.add(toReplayPointVO(i + 1, nodeId, node, base.plusSeconds(i * 30L)));
+        }
+        return replayPoints;
     }
 
     private long resolveElapsedSec(DispatchTask task) {
@@ -292,17 +345,6 @@ public class DispatchServiceImpl implements DispatchService {
             return 0;
         }
         return Math.max(0, Duration.between(baseTime, LocalDateTime.now()).getSeconds());
-    }
-
-    private long resolveRouteTotalSec(List<Integer> routeNodeIds, List<CampusEdge> activeEdges) {
-        if (CollectionUtils.isEmpty(routeNodeIds) || routeNodeIds.size() == 1) {
-            return 0;
-        }
-        long total = 0;
-        for (int i = 0; i < routeNodeIds.size() - 1; i++) {
-            total += resolveEdgeCostSec(routeNodeIds.get(i), routeNodeIds.get(i + 1), activeEdges);
-        }
-        return total;
     }
 
     private void syncRiderNodeByProgress(DispatchTask task, List<Integer> routeNodeIds, Integer progressIndex) {
@@ -347,25 +389,25 @@ public class DispatchServiceImpl implements DispatchService {
         }
     }
 
-    private int resolveEdgeCostSec(Integer fromNodeId, Integer toNodeId, List<CampusEdge> activeEdges) {
+    private int resolveEdgeDistanceM(Integer fromNodeId, Integer toNodeId, List<CampusEdge> activeEdges) {
         if (fromNodeId == null || toNodeId == null || CollectionUtils.isEmpty(activeEdges)) {
-            return 60;
+            return DEFAULT_EDGE_DISTANCE_M;
         }
         for (CampusEdge edge : activeEdges) {
-            if (edge == null || edge.getCostTimeSec() == null) {
+            if (edge == null || edge.getDistanceM() == null) {
                 continue;
             }
             if (fromNodeId.equals(edge.getFromNodeId()) && toNodeId.equals(edge.getToNodeId())) {
-                return edge.getCostTimeSec();
+                return edge.getDistanceM();
             }
             if (edge.getBidirectional() != null
                     && edge.getBidirectional() == 1
                     && fromNodeId.equals(edge.getToNodeId())
                     && toNodeId.equals(edge.getFromNodeId())) {
-                return edge.getCostTimeSec();
+                return edge.getDistanceM();
             }
         }
-        return 60;
+        return DEFAULT_EDGE_DISTANCE_M;
     }
 
     @Override
@@ -495,7 +537,8 @@ public class DispatchServiceImpl implements DispatchService {
             return new ArrayList<>();
         }
         Map<Integer, List<GraphEdge>> graph = buildGraph(activeEdges);
-        List<Rider> riders = riderMapper.listOnline();
+        // 手动改派候选需要覆盖所有已注册骑手，避免新注册骑手在后台下拉中不可见
+        List<Rider> riders = riderMapper.listAll();
         if (CollectionUtils.isEmpty(riders)) {
             return new ArrayList<>();
         }
@@ -511,19 +554,29 @@ public class DispatchServiceImpl implements DispatchService {
         List<DispatchRiderCandidateVO> riderCandidates = new ArrayList<>();
         for (DispatchCandidate candidate : candidates) {
             CampusNode node = nodeMap.get(candidate.rider.getCurrentNodeId());
+            int online = candidate.rider.getStatus() != null && candidate.rider.getStatus() == 1 ? 1 : 0;
+            BigDecimal speedMps = candidate.rider.getSpeedMps() == null
+                    ? BigDecimal.valueOf(resolveRiderSpeedMps(candidate.rider)).setScale(2, RoundingMode.HALF_UP)
+                    : candidate.rider.getSpeedMps().setScale(2, RoundingMode.HALF_UP);
             riderCandidates.add(DispatchRiderCandidateVO.builder()
                     .riderId(candidate.rider.getId())
                     .riderName(candidate.rider.getName())
                     .riderPhone(candidate.rider.getPhone())
                     .activeLoad(candidate.activeLoad)
                     .score(BigDecimal.valueOf(candidate.score).setScale(2, RoundingMode.HALF_UP))
-                    .pickupEtaSec((int) candidate.pickupPath.totalCost)
-                    .deliveryEtaSec((int) candidate.deliveryPath.totalCost)
+                    .pickupEtaSec(candidate.pickupEtaSec)
+                    .deliveryEtaSec(candidate.deliveryEtaSec)
                     .totalEtaSec(candidate.totalEtaSec)
                     .currentNodeId(candidate.rider.getCurrentNodeId())
                     .currentNodeName(node == null ? "" : node.getName())
+                    .speedMps(speedMps)
+                    .online(online)
                     .build());
         }
+        riderCandidates.sort(Comparator
+                .comparingInt((DispatchRiderCandidateVO vo) -> vo.getOnline() != null && vo.getOnline() == 1 ? 0 : 1)
+                .thenComparing(vo -> vo.getScore() == null ? BigDecimal.valueOf(Double.MAX_VALUE) : vo.getScore())
+                .thenComparing(vo -> vo.getRiderId() == null ? Integer.MAX_VALUE : vo.getRiderId()));
         return riderCandidates;
     }
 
@@ -571,15 +624,28 @@ public class DispatchServiceImpl implements DispatchService {
             activeLoad -= 1;
         }
 
-        // 简化评分：到店时间 + 派送时间 + 在途负载惩罚
-        double score = pickupPath.totalCost + deliveryPath.totalCost + activeLoad * 300.0;
+        double riderSpeedMps = resolveRiderSpeedMps(rider);
+        int pickupEtaSec = estimateEtaSecByDistance(pickupPath.totalCost, riderSpeedMps);
+        int deliveryEtaSec = estimateEtaSecByDistance(deliveryPath.totalCost, riderSpeedMps);
+        int totalEtaSec = pickupEtaSec + deliveryEtaSec;
+
+        int maxLoad = resolveMaxLoad(rider);
+        int overloadCount = activeLoad >= maxLoad ? (activeLoad - maxLoad + 1) : 0;
+        double loadUtilization = maxLoad <= 0 ? activeLoad : ((double) activeLoad / maxLoad);
+        int loadPenaltySec = (int) Math.round(loadUtilization * ACTIVE_LOAD_PENALTY_SEC)
+                + overloadCount * OVERLOAD_PENALTY_SEC;
+
+        // 评分：预计送达时间 + 负载占用惩罚 + 超载惩罚（避免把单继续派给已满载骑手）
+        double score = totalEtaSec + loadPenaltySec;
         return new DispatchCandidate(
                 rider,
                 pickupPath,
                 deliveryPath,
                 activeLoad,
                 score,
-                (int) (pickupPath.totalCost + deliveryPath.totalCost)
+                pickupEtaSec,
+                deliveryEtaSec,
+                totalEtaSec
         );
     }
 
@@ -644,17 +710,54 @@ public class DispatchServiceImpl implements DispatchService {
                 .build();
     }
 
+    private TrackReplayPointVO toReplayPointVO(Integer seq, Integer nodeId, CampusNode node, LocalDateTime reportTime) {
+        return TrackReplayPointVO.builder()
+                .seq(seq)
+                .nodeId(nodeId)
+                .nodeName(node == null ? ("节点-" + nodeId) : node.getName())
+                .lng(node == null ? null : node.getLng())
+                .lat(node == null ? null : node.getLat())
+                .reportTime(reportTime)
+                .build();
+    }
+
     private Map<Integer, List<GraphEdge>> buildGraph(List<CampusEdge> edges) {
         Map<Integer, List<GraphEdge>> graph = new HashMap<>();
         for (CampusEdge edge : edges) {
+            int distanceM = edge.getDistanceM() == null || edge.getDistanceM() <= 0
+                    ? DEFAULT_EDGE_DISTANCE_M
+                    : edge.getDistanceM();
             graph.computeIfAbsent(edge.getFromNodeId(), k -> new ArrayList<>())
-                    .add(new GraphEdge(edge.getToNodeId(), edge.getCostTimeSec()));
+                    .add(new GraphEdge(edge.getToNodeId(), distanceM));
             if (edge.getBidirectional() != null && edge.getBidirectional() == 1) {
                 graph.computeIfAbsent(edge.getToNodeId(), k -> new ArrayList<>())
-                        .add(new GraphEdge(edge.getFromNodeId(), edge.getCostTimeSec()));
+                        .add(new GraphEdge(edge.getFromNodeId(), distanceM));
             }
         }
         return graph;
+    }
+
+    private double resolveRiderSpeedMps(Rider rider) {
+        if (rider == null || rider.getSpeedMps() == null) {
+            return DEFAULT_RIDER_SPEED_MPS;
+        }
+        double speed = rider.getSpeedMps().doubleValue();
+        return speed > 0 ? speed : DEFAULT_RIDER_SPEED_MPS;
+    }
+
+    private int estimateEtaSecByDistance(double distanceM, double speedMps) {
+        if (distanceM <= 0) {
+            return 0;
+        }
+        double safeSpeed = speedMps > 0 ? speedMps : DEFAULT_RIDER_SPEED_MPS;
+        return Math.max(1, (int) Math.ceil(distanceM / safeSpeed));
+    }
+
+    private int resolveMaxLoad(Rider rider) {
+        if (rider == null || rider.getMaxLoad() == null || rider.getMaxLoad() <= 0) {
+            return DEFAULT_MAX_LOAD;
+        }
+        return rider.getMaxLoad();
     }
 
     private PathResult shortestPath(Integer start, Integer target, Map<Integer, List<GraphEdge>> graph) {
@@ -666,7 +769,7 @@ public class DispatchServiceImpl implements DispatchService {
             selfPath.add(start);
             return new PathResult(0.0, selfPath);
         }
-        if (CollectionUtils.isEmpty(graph.get(start)) || CollectionUtils.isEmpty(graph.get(target))) {
+        if (CollectionUtils.isEmpty(graph.get(start))) {
             return null;
         }
 
@@ -714,6 +817,8 @@ public class DispatchServiceImpl implements DispatchService {
         private final PathResult deliveryPath;
         private final int activeLoad;
         private final double score;
+        private final int pickupEtaSec;
+        private final int deliveryEtaSec;
         private final int totalEtaSec;
 
         private DispatchCandidate(
@@ -722,6 +827,8 @@ public class DispatchServiceImpl implements DispatchService {
                 PathResult deliveryPath,
                 int activeLoad,
                 double score,
+                int pickupEtaSec,
+                int deliveryEtaSec,
                 int totalEtaSec
         ) {
             this.rider = rider;
@@ -729,6 +836,8 @@ public class DispatchServiceImpl implements DispatchService {
             this.deliveryPath = deliveryPath;
             this.activeLoad = activeLoad;
             this.score = score;
+            this.pickupEtaSec = pickupEtaSec;
+            this.deliveryEtaSec = deliveryEtaSec;
             this.totalEtaSec = totalEtaSec;
         }
     }

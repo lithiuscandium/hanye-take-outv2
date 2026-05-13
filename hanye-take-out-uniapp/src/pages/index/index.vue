@@ -20,13 +20,33 @@
     </swiper>
     <image src="../../static/images/home.png" mode="scaleToFill" />
     <view class="title" @tap="toOrderPage">点击开始点餐</view>
+    <view class="login_entry" @tap="toLogin">账号登录 / 切换身份</view>
   </view>
 </template>
 
 <script setup lang="ts">
+import { onShow } from '@dcloudio/uni-app'
+import { useUserStore } from '@/stores/modules/user'
+
+const userStore = useUserStore()
+
+onShow(() => {
+  if (!userStore.profile?.id) {
+    uni.navigateTo({
+      url: '/pages/login/login',
+    })
+  }
+})
+
 const toOrderPage = () => {
   uni.navigateTo({
     url: '/pages/order/order',
+  })
+}
+
+const toLogin = () => {
+  uni.navigateTo({
+    url: '/pages/login/login',
   })
 }
 </script>
@@ -68,5 +88,12 @@ image {
   text-align: center;
   line-height: 80rpx;
   margin-top: 20rpx;
+}
+
+.login_entry {
+  margin-top: 24rpx;
+  font-size: 26rpx;
+  color: #0f172a;
+  text-decoration: underline;
 }
 </style>

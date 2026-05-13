@@ -11,4 +11,8 @@
   padding: 0;
   box-sizing: border-box;
 }
+
+body {
+  background: var(--client-bg-page);
+}
 </style>

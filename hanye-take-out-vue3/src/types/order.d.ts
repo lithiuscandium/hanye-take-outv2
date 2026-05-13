@@ -70,6 +70,8 @@ export type DispatchRiderCandidateVO = Partial<{
   totalEtaSec: number
   currentNodeId: number
   currentNodeName: string
+  speedMps: number
+  online: number
 }>
 
 export type DispatchDetailVO = Partial<{
@@ -108,6 +110,7 @@ export type CampusRiderVO = Partial<{
   riderId: number
   riderName: string
   riderPhone: string
+  online: number
   currentNodeId: number
   activeLoad: number
   highlight: number
@@ -119,6 +122,7 @@ export type CampusGraphVO = Partial<{
   dispatchStatus: number
   dispatchStartTimeMs: number
   serverTimeMs: number
+  positionSource: string
   routeText: string
   routeNodeIds: number[]
   nodes: CampusGraphNodeVO[]

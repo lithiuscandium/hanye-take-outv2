@@ -7,6 +7,11 @@ type BaseProfile = {
 // 小程序登录 登录用户信息
 export type LoginResult = BaseProfile & {
   token: string // 登录凭证
+  name?: string
+  phone?: string
+  role?: 'USER' | 'RIDER'
+  riderName?: string
+  riderPhone?: string
 }
 
 // 个人信息 用户详情信息

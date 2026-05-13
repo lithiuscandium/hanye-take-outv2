@@ -1,6 +1,6 @@
 <template>
   <view class="pay_box">
-    <view class="time" v-if="countdownStore.showM == 0 && countdownStore.showS == 0">订单已超时</view>
+    <view class="time" v-if="isExpired">订单已超时</view>
     <view class="time" v-else>
       支付剩余时间
       <uni-countdown
@@ -9,7 +9,6 @@
         :show-hour="false"
         :minute="countdownStore.showM"
         :second="countdownStore.showS"
-        @timeup="timeup()"
       >
       </uni-countdown>
     </view>
@@ -27,115 +26,133 @@
 </template>
 
 <script lang="ts" setup>
-import {getOrderAPI, payOrderAPI, cancelOrderAPI} from '@/api/order'
-import {onLoad, onShow} from '@dcloudio/uni-app'
+import {payOrderAPI} from '@/api/order'
+import {onLoad, onUnload} from '@dcloudio/uni-app'
 import {useCountdownStore} from '@/stores/modules/countdown'
-import {ref} from 'vue'
+import {computed, ref} from 'vue'
 
 const countdownStore = useCountdownStore()
+const PAY_TIMEOUT_MS = 15 * 60 * 1000
 
 const orderId = ref(0) // 订单id
 const orderNumber = ref('') // 订单号
 const orderAmount = ref(0) // 订单金额
-const orderTime = ref<Date>() // 订单时间
+const orderTimeMs = ref(0) // 订单时间戳
+const paying = ref(false)
 
-const countdownRef = ref(null)
+const isExpired = computed(() => countdownStore.showM <= 0 && countdownStore.showS <= 0)
+
+const parseOrderTimeMs = (raw: unknown) => {
+  if (!raw) {
+    return Date.now()
+  }
+  const normalized = String(raw).replace(' ', 'T')
+  const parsed = new Date(normalized).getTime()
+  return Number.isNaN(parsed) ? Date.now() : parsed
+}
+
+const stopCountdown = () => {
+  if (countdownStore.timer !== undefined) {
+    clearInterval(countdownStore.timer)
+    countdownStore.timer = undefined
+  }
+}
+
+const refreshCountdown = () => {
+  const remainingMs = orderTimeMs.value + PAY_TIMEOUT_MS - Date.now()
+  if (remainingMs > 0) {
+    const totalSec = Math.floor(remainingMs / 1000)
+    countdownStore.showM = Math.floor(totalSec / 60)
+    countdownStore.showS = totalSec % 60
+    return
+  }
+
+  countdownStore.showM = 0
+  countdownStore.showS = 0
+  stopCountdown()
+}
+
+const startCountdown = () => {
+  stopCountdown()
+  refreshCountdown()
+  if (!isExpired.value) {
+    countdownStore.timer = setInterval(() => {
+      refreshCountdown()
+    }, 1000)
+  }
+}
 
 onLoad(async (options: any) => {
   console.log('orderTime什么东西？', options)
-  orderId.value = options.orderId
-  orderNumber.value = options.orderNumber
-  orderAmount.value = options.orderAmount
-  orderTime.value = options.orderTime.replace(' ', 'T')
+  orderId.value = Number(options.orderId || 0)
+  orderNumber.value = String(options.orderNumber || '')
+  orderAmount.value = Number(options.orderAmount || 0)
+  orderTimeMs.value = parseOrderTimeMs(options.orderTime)
+  startCountdown()
+})
+
+onUnload(() => {
+  stopCountdown()
 })
 
 // 支付成功
 const toSuccess = async () => {
-  // 若订单已超时，跳转到订单已取消页面
-  if (countdownStore.showM == -1 && countdownStore.showS == -1) {
+  if (paying.value) {
+    return
+  }
+  if (isExpired.value) {
+    uni.showToast({
+      title: '订单已超时，请重新下单',
+      icon: 'none',
+    })
     uni.redirectTo({
       url: '/pages/orderDetail/orderDetail?orderId=' + orderId.value,
     })
     return
   }
-  console.log('支付成功')
-  // 支付后修改订单状态
-  const payDTO = {
-    orderNumber: orderNumber.value,
-    payMethod: 1, // 本平台默认微信支付
+  if (!orderNumber.value) {
+    uni.showToast({
+      title: '订单信息异常，请返回重试',
+      icon: 'none',
+    })
+    return
   }
-  await payOrderAPI(payDTO)
-  // 关闭定时器
-  if (countdownStore.timer !== undefined) {
-    clearInterval(countdownStore.timer)
-    countdownStore.timer = undefined
-  }
-  uni.redirectTo({
-    url:
-      '/pages/submit/success?orderId=' +
-      orderId.value +
-      '&orderNumber=' +
-      orderNumber.value +
-      '&orderAmount=' +
-      orderAmount.value +
-      '&orderTime=' +
-      orderTime.value,
-  })
-}
-
-// 倒计时
-const timeup = () => {
-  console.log('------------ 执行了一次倒计时timeup ---------------')
-  // setInterval间歇调用，每隔一秒调用一次
-  let timeupSecond = ref(20)
-  // 如果 timer 已经存在，先清除它
-  if (countdownStore.timer !== undefined) {
-    clearInterval(countdownStore.timer)
-  }
-  countdownStore.timer = setInterval(() => {
-    console.log('什么timer？', countdownStore.timer)
-    console.log('看看是不是一秒执行一次', orderTime.value)
-    // 订单下单时间
-    let buy_time = new Date(orderTime.value as Date).getTime()
-    // 计算剩余时间
-    // 测试20秒就够，正式15分钟
-    // let time = buy_time + 20 * 1000 - new Date().getTime()
-    // 最终代码是15分钟，测试时我才没那个功夫时间等！
-    let time = buy_time + 15 * 60 * 1000 - new Date().getTime()
-    console.log('time', time)
-    if (time > 0 && countdownStore.timer !== undefined) {
-      // 计算剩余的分钟
-      var m = (time / 1000 / 60) % 60
-      console.log('m', m)
-      // 计算剩余的秒数
-      var s = (time / 1000) % 60
-      console.log('s', s)
-      timeupSecond.value = time / 1000
-      console.log('timeupSecond小于0？', timeupSecond.value)
-      countdownStore.showM = Math.floor(m)
-      countdownStore.showS = Math.floor(s)
-      // showTime.value = minutes.value + ':' + seconds.value
-    } else {
-      console.log('订单已超时！')
-      clearInterval(countdownStore.timer) // 停止计时器
-      // 再重置pinia中的倒计时的分秒初始值
-      countdownStore.showM = -1
-      countdownStore.showS = -1
-      // uni.showToast({
-      //   title: '时间到',
-      // })
-      // 取消订单
-      cancelOrder()
+  paying.value = true
+  try {
+    console.log('支付成功')
+    // 支付后修改订单状态（模拟支付，后端直接改为已支付）
+    const payDTO = {
+      orderNumber: orderNumber.value,
+      payMethod: 1,
     }
-  }, 1000)
-}
-
-// 超时要取消订单
-const cancelOrder = async () => {
-  await cancelOrderAPI(orderId.value)
-  // uni.redirectTo({
-  //   url: '/pages/orderDetail/orderDetail?orderId=' + orderId.value,
-  // })
+    const res = await payOrderAPI(payDTO)
+    if (res.code !== 0) {
+      uni.showToast({
+        title: res.msg || '支付失败，请重试',
+        icon: 'none',
+      })
+      return
+    }
+    stopCountdown()
+    uni.redirectTo({
+      url:
+        '/pages/submit/success?orderId=' +
+        orderId.value +
+        '&orderNumber=' +
+        orderNumber.value +
+        '&orderAmount=' +
+        orderAmount.value +
+        '&orderTime=' +
+        orderTimeMs.value,
+    })
+  } catch (error: any) {
+    uni.showToast({
+      title: error?.msg || '支付失败，请稍后重试',
+      icon: 'none',
+    })
+  } finally {
+    paying.value = false
+  }
 }
 </script>
 

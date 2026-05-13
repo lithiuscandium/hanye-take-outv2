@@ -1,622 +1,478 @@
 <template>
-  <view class="white_box">
-    <view class="orderDetail">{{ statusList[order.status as number].name }}</view>
-    <view class="time_box" v-if="order.status === 1">
-      <view class="time" v-if="countdownStore.showM <= 0 && countdownStore.showS <= 0">订单已超时</view>
-      <view class="time" v-else>
-        支付剩余时间
-        <uni-countdown
-          color="#888"
-          :show-day="false"
-          :show-hour="false"
-          :minute="countdownStore.showM"
-          :second="countdownStore.showS"
-        ></uni-countdown>
-      </view>
-    </view>
-    <view class="btn_box">
-      <!-- 1待付款 2待接单 3已接单 4派送中 5已完成 6已取消 -->
-      <view class="reOrder" v-if="(order.status as number) <= 2" @click="cancelOrder">取消订单</view>
-      <view
-        class="toPay"
-        v-if="order.status === 1 && (countdownStore.showM > 0 || countdownStore.showS > 0)"
-        @click="toPay"
-        >立即支付
-      </view>
-      <view class="pushOrder" v-if="order.status === 2" @click="pushOrder">催单</view>
-      <view class="reOrder" v-if="order.status === 2 || order.status === 6" @click="reOrder">再来一单</view>
-    </view>
-  </view>
-  <view class="white_box">
-    <campus-graph-canvas title="配送路网与轨迹" :graph="campusGraph" :height-rpx="480" />
-    <view class="track_info" v-if="track.riderName">
-      骑手：{{ track.riderName }} {{ track.riderPhone }} ｜预计送达：{{ formatEta(track.etaSec) }}
-    </view>
-  </view>
-  <!-- 1、订单菜品列表 -->
-  <view class="white_box">
-    <view class="word_text">
-      <text class="word_style">寒页餐厅</text>
-    </view>
-    <view class="order-type">
-      <view class="type_item" v-for="(obj, index) in order.orderDetailList" :key="index">
-        <view class="dish_img">
-          <image mode="aspectFill" :src="obj.pic" class="dish_img_url"></image>
-        </view>
-        <view class="dish_info">
-          <view class="dish_name"> {{ obj.name }} </view>
-          <view v-if="obj.dishFlavor" class="dish_flavor"> {{ obj.dishFlavor }} </view>
-          <view class="dish_amount">
-            <text v-if="obj.number && obj.number > 0" class="dish_number">x {{ obj.number }}</text>
-          </view>
-          <view class="dish_price"> <text class="ico">￥</text> {{ obj.amount }} </view>
+  <view class="page">
+    <view class="white_box">
+      <view class="order_status">{{ statusName }}</view>
+      <view class="time_box" v-if="order.status === 1">
+        <view class="time" v-if="countdownReady && countdownStore.showM <= 0 && countdownStore.showS <= 0">订单已超时</view>
+        <view class="time" v-else>
+          支付剩余时间
+          <uni-countdown
+            color="#64748b"
+            :show-day="false"
+            :show-hour="false"
+            :minute="countdownStore.showM"
+            :second="countdownStore.showS"
+          ></uni-countdown>
         </view>
       </view>
-      <view class="word_text">
-        <view class="word_left">打包费</view>
-        <view class="word_right">￥{{ order.packAmount }}</view>
-      </view>
-      <view class="word_text">
-        <view class="word_left">配送费</view>
-        <view class="word_right">￥6</view>
-      </view>
-      <view class="all_price">
-        <text class="word_right">总价 ￥{{ order.amount }}</text>
-      </view>
-    </view>
-  </view>
-  <view class="white_box">
-    <view class="text_center" @click="connectShop">联系商家</view>
-  </view>
-  <!-- 2、备注+餐具份数+发票 -->
-  <view class="white_box">
-    <view class="bottom_text">
-      <view class="text_left">备注</view>
-      <view class="text_right">{{ order.remark }}</view>
-    </view>
-    <view class="bottom_text">
-      <view class="text_left">餐具份数</view>
-      <view class="text_right">{{
-        order.tablewareNumber == -1
-          ? '无需餐具'
-          : order.tablewareNumber == 0
-            ? '商家根据餐量提供'
-            : order.tablewareNumber
-      }}</view>
-    </view>
-    <view class="bottom_text">
-      <view class="text_left">发票</view>
-      <view class="text_right">本店不支持线上发票，请致电商家提供</view>
-    </view>
-  </view>
-  <view class="white_box">
-    <view class="bottom_text">
-      <view class="text_left">订单号</view>
-      <view class="text_right">{{ order.number }}</view>
-    </view>
-    <view class="bottom_text">
-      <view class="text_left">下单时间</view>
-      <view class="text_right">{{ order.orderTime }}</view>
-    </view>
-    <view class="bottom_text">
-      <view class="text_left">地址</view>
-      <view class="text_right">{{ order.address }}</view>
-    </view>
-    <view class="bottom_text">
-      <view class="text_left">餐具数量</view>
-      <view class="text_right">
-        {{ order.packAmount === -1 ? '无需餐具' : order.packAmount === 0 ? '按餐量提供' : order.packAmount }}
+      <view class="btn_box">
+        <view class="btn ghost" v-if="(order.status as number) <= 2" @click="cancelOrder">取消订单</view>
+        <view
+          class="btn primary"
+          v-if="order.status === 1 && (countdownStore.showM > 0 || countdownStore.showS > 0)"
+          @click="toPay"
+        >
+          立即支付
+        </view>
+        <view class="btn primary" v-if="order.status === 2" @click="pushOrder">催单</view>
+        <view class="btn ghost" v-if="order.status === 2 || order.status === 6" @click="reOrder">再来一单</view>
       </view>
     </view>
-  </view>
 
-  <!-- 催单massageBox -->
-  <pushMsg ref="childComp"></pushMsg>
+    <view class="white_box">
+      <campus-graph-canvas title="配送路网与轨迹" :graph="displayGraph" :height-rpx="480" />
+      <view class="track_info" v-if="track.riderName">
+        骑手：{{ track.riderName }} {{ track.riderPhone }} ｜预计送达：{{ formatEta(track.etaSec) }}
+      </view>
+      <rider-replay-panel
+        v-if="track.replayPoints && track.replayPoints.length"
+        :order-label="String(order.number || '-')"
+        :points="(track.replayPoints || []) as any"
+        :current-point="currentReplayPoint as any"
+        :progress="replayProgress"
+        :playing="replayPlaying"
+        :show-close="false"
+        play-text="开始回放"
+        pause-text="暂停回放"
+        @toggle="toggleReplay"
+        @reset="resetReplay"
+        @slider-change="onReplaySliderChange"
+      />
+    </view>
+
+    <view class="white_box">
+      <view class="section_title">订单菜品</view>
+      <view class="order_list">
+        <view class="order_item" v-for="(obj, index) in order.orderDetailList" :key="index">
+          <image mode="aspectFill" :src="obj.pic" class="dish_img"></image>
+          <view class="dish_info">
+            <view class="dish_name">{{ obj.name }}</view>
+            <view v-if="obj.dishFlavor" class="dish_flavor">{{ obj.dishFlavor }}</view>
+            <view class="dish_number" v-if="obj.number && obj.number > 0">x {{ obj.number }}</view>
+          </view>
+          <view class="dish_price">￥{{ obj.amount }}</view>
+        </view>
+      </view>
+      <view class="line_row"><text>打包费</text><text>￥{{ order.packAmount }}</text></view>
+      <view class="line_row"><text>配送费</text><text>￥6</text></view>
+      <view class="total_row">总价 ￥{{ order.amount }}</view>
+    </view>
+
+    <view class="white_box">
+      <view class="contact" @click="connectShop">联系商家</view>
+    </view>
+
+    <view class="white_box">
+      <view class="line_row"><text>备注</text><text>{{ order.remark || '-' }}</text></view>
+      <view class="line_row"><text>餐具份数</text><text>{{ tablewareText }}</text></view>
+      <view class="line_row"><text>发票</text><text>本店不支持线上发票，请致电商家提供</text></view>
+    </view>
+
+    <view class="white_box">
+      <view class="line_row"><text>订单号</text><text>{{ order.number }}</text></view>
+      <view class="line_row"><text>下单时间</text><text>{{ order.orderTime }}</text></view>
+      <view class="line_row"><text>地址</text><text class="line_address">{{ order.address }}</text></view>
+      <view class="line_row"><text>餐具数量</text><text>{{ tablewareText }}</text></view>
+    </view>
+
+    <pushMsg ref="childComp"></pushMsg>
+  </view>
 </template>
 
 <script lang="ts" setup>
 import pushMsg from '../../components/message/pushMsg.vue'
 import CampusGraphCanvas from '@/components/campus/CampusGraphCanvas.vue'
-import {reactive, ref} from 'vue'
-import {onLoad, onUnload} from '@dcloudio/uni-app'
-import {
-  getCampusGraphByOrderAPI,
-  getOrderAPI,
-  cancelOrderAPI,
-  getOrderTrackAPI,
-  reOrderAPI,
-  urgeOrderAPI,
-  payOrderAPI,
-} from '@/api/order'
-import {cleanCartAPI} from '@/api/cart'
-import {useCountdownStore} from '@/stores/modules/countdown'
-import type {CampusGraphVO, OrderTrackVO, OrderVO} from '@/types/order'
+import RiderReplayPanel from '@/components/rider/RiderReplayPanel.vue'
+import { computed, ref, watch } from 'vue'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
+import type { CampusGraphVO } from '@/types/order'
+import { useCountdownStore } from '@/stores/modules/countdown'
+import { useOrderDetailData } from '@/composables/order/useOrderDetailData'
+import { useOrderReplay } from '@/composables/order/useOrderReplay'
+import { quickCallPhone } from '@/utils/client'
 
-const childComp: any = ref(null)
+const childComp = ref<any>(null)
 
 const statusList = [
-  {
-    status: 0,
-    name: '全部订单',
-  },
-  {
-    status: 1,
-    name: '等待支付',
-  },
-  {
-    status: 2,
-    name: '等待商家接单',
-  },
-  {
-    status: 3,
-    name: '商家已接单',
-  },
-  {
-    status: 4,
-    name: '正在派送中',
-  },
-  {
-    status: 5,
-    name: '订单已完成',
-  },
-  {
-    status: 6,
-    name: '订单已取消',
-  },
+  { status: 0, name: '全部订单' },
+  { status: 1, name: '等待支付' },
+  { status: 2, name: '等待商家接单' },
+  { status: 3, name: '商家已接单' },
+  { status: 4, name: '正在派送中' },
+  { status: 5, name: '订单已完成' },
+  { status: 6, name: '订单已取消' },
 ]
 
 const countdownStore = useCountdownStore()
-let trackTimer: ReturnType<typeof setInterval> | undefined
+const countdownReady = ref(false)
+const PAY_TIMEOUT_MS = 15 * 60 * 1000
+let orderCountdownTimer: ReturnType<typeof setInterval> | undefined
 
-const order = reactive<OrderVO>({
-  id: 0, // 订单id
-  number: '', // 订单号
-  status: 0, // 订单状态 1待付款 2待接单 3已接单 4派送中 5已完成 6已取消
-  userId: 0, // 下单用户id
-  addressBookId: 0, // 地址id
-  orderTime: new Date(), // 下单时间
-  orderDetailList: [], // 订单详情
+const {
+  order,
+  track,
+  campusGraph,
+  initOrderDetail,
+  disposeOrderDetail,
+  cancelOrder: cancelOrderFlow,
+  urgeOrder,
+  reOrder: reOrderFlow,
+  payOrder,
+  formatEta,
+} = useOrderDetailData()
+
+const replayPoints = computed(() => (track.replayPoints || []) as Array<{
+  seq?: number
+  nodeId?: number
+  nodeName?: string
+  reportTime?: string
+}>)
+
+const {
+  replayMode,
+  replayPlaying,
+  currentReplayPoint,
+  replayProgress,
+  stopReplay,
+  syncReplayByPoints,
+  toggleReplay,
+  resetReplay,
+  onReplaySliderChange,
+} = useOrderReplay(replayPoints)
+
+watch(
+  replayPoints,
+  () => {
+    syncReplayByPoints()
+  },
+  { deep: true, immediate: true }
+)
+
+const statusName = computed(() => {
+  const status = Number(order.status || 0)
+  return statusList[status]?.name || '订单详情'
 })
 
-const track = reactive<OrderTrackVO>({
-  orderId: 0,
-  dispatchStatus: -1,
-  routePoints: [],
+const tablewareText = computed(() => {
+  if (order.tablewareNumber === -1) {
+    return '无需餐具'
+  }
+  if (order.tablewareNumber === 0) {
+    return '商家根据餐量提供'
+  }
+  return order.tablewareNumber
 })
-const campusGraph = ref<CampusGraphVO>()
+
+const displayGraph = computed<CampusGraphVO | undefined>(() => {
+  const base = campusGraph.value
+  const points = replayPoints.value
+
+  if (!base || !replayMode.value || !points.length) {
+    return base
+  }
+
+  const nodeId = Number(currentReplayPoint.value?.nodeId || 0)
+  if (!nodeId) {
+    return base
+  }
+
+  const riderId = Number(base.riderId || 0)
+  const riders = (base.riders || []).map((rider) => ({ ...rider }))
+  let matched = false
+
+  for (const rider of riders) {
+    const rid = Number(rider.riderId || 0)
+    if ((riderId > 0 && rid === riderId) || Number(rider.highlight || 0) === 1) {
+      rider.currentNodeId = nodeId
+      rider.highlight = 1
+      matched = true
+    }
+  }
+
+  if (!matched && riderId > 0) {
+    riders.push({
+      riderId,
+      riderName: track.riderName,
+      riderPhone: track.riderPhone,
+      currentNodeId: nodeId,
+      activeLoad: 1,
+      highlight: 1,
+    })
+  }
+
+  return {
+    ...base,
+    dispatchStatus: 0,
+    riders,
+  }
+})
 
 onLoad(async (options) => {
-  console.log('options', options)
-  order.id = options!.orderId
-  await getOrderDetail()
-  await getOrderTrack()
-  await getCampusGraph()
-  if (order.status === 4) {
-    startTrackTimer()
+  const id = Number(options?.orderId || 0)
+  if (!id) {
+    return
   }
+  countdownReady.value = false
+  await initOrderDetail(id)
+  startOrderCountdown()
+  syncReplayByPoints()
 })
 
 onUnload(() => {
-  stopTrackTimer()
+  stopOrderCountdown()
+  stopReplay()
+  disposeOrderDetail()
 })
 
-const getOrderDetail = async () => {
-  console.log('获取订单详情')
-  const res = await getOrderAPI(order.id as number)
-  console.log('res', res)
-  Object.assign(order, res.data)
-  console.log('刷新得到新的order', order)
-}
-
-const getOrderTrack = async () => {
-  const res = await getOrderTrackAPI(order.id as number)
-  if (res.code === 0 && res.data) {
-    Object.assign(track, res.data)
-  }
-}
-
-const getCampusGraph = async () => {
-  const res = await getCampusGraphByOrderAPI(order.id as number)
-  if (res.code === 0) {
-    campusGraph.value = res.data
-  }
-}
-
-const startTrackTimer = () => {
-  stopTrackTimer()
-  trackTimer = setInterval(async () => {
-    await getOrderTrack()
-    await getCampusGraph()
-    await getOrderDetail()
-    if (order.status !== 4) {
-      stopTrackTimer()
-    }
-  }, 5000)
-}
-
-const stopTrackTimer = () => {
-  if (trackTimer) {
-    clearInterval(trackTimer)
-    trackTimer = undefined
-  }
-}
-
-const formatEta = (etaSec?: number) => {
-  if (etaSec === undefined || etaSec === null) {
-    return '--'
-  }
-  const minutes = Math.floor(etaSec / 60)
-  const seconds = etaSec % 60
-  return `${minutes}分${seconds}秒`
-}
-
-// 只有待付款，或者商家接单前，才能取消订单
 const cancelOrder = async () => {
-  console.log('取消订单')
-  const res = await cancelOrderAPI(order.id as number)
-  if (res.code === 0) {
+  await cancelOrderFlow()
+  refreshOrderCountdown()
+  syncReplayByPoints()
+}
+
+const pushOrder = async () => {
+  await urgeOrder(() => {
+    if (childComp.value) {
+      childComp.value.openPopup()
+    }
+  })
+  syncReplayByPoints()
+}
+
+const reOrder = async () => {
+  await reOrderFlow()
+}
+
+const connectShop = () => {
+  const shopPhone = (order as any).shopPhone as string | undefined
+  quickCallPhone(shopPhone, '商家电话暂未开放')
+}
+
+const toPay = async () => {
+  if (countdownReady.value && countdownStore.showM <= 0 && countdownStore.showS <= 0) {
     uni.showToast({
-      title: '订单已取消',
+      title: '订单已超时，请重新下单',
       icon: 'none',
     })
-  } else {
-    uni.showModal({
-      title: '提示',
-      content: '商家已接单，欲取消订单请与商家联系！',
-      showCancel: false, // 不显示取消按钮
-      success: function (res) {
-        if (res.confirm) {
-          console.log('用户点击确定')
-        }
-      },
-    })
+    return
   }
-  // 取消订单后，无论成功还是失败都要重新获取订单详情，刷新页面使得数据合法
-  await getOrderDetail()
-  await getOrderTrack()
-  await getCampusGraph()
-  if (order.status !== 4) {
-    stopTrackTimer()
+  await payOrder(countdownStore)
+}
+
+const stopOrderCountdown = () => {
+  if (orderCountdownTimer) {
+    clearInterval(orderCountdownTimer)
+    orderCountdownTimer = undefined
   }
 }
 
-// 催单
-const pushOrder = async () => {
-  console.log('催单')
-  const res = await urgeOrderAPI(order.id as number)
-  console.log('催单res信息', res.data)
-  if (childComp.value) {
-    childComp.value.openPopup()
+const parseOrderTimeMs = (value: unknown) => {
+  if (!value) {
+    return 0
   }
-  // popup.value.open()
-  // uni.showToast({
-  //   title: '已催单',
-  //   icon: 'none',
-  // })
-  await getOrderTrack()
-  await getCampusGraph()
+  const normalized = String(value).replace(' ', 'T')
+  const parsed = new Date(normalized).getTime()
+  return Number.isNaN(parsed) ? 0 : parsed
 }
 
-// 再来一单
-const reOrder = async () => {
-  console.log('再来一单')
-  // 菜品批量加入购物车之前，要先清空购物车，避免批量加入购物车后数据并不完全一样
-  await cleanCartAPI()
-  // 再来一单会将当前订单的菜品批量加入购物车，跳转到订单页面后，购物车将高亮显示
-  await reOrderAPI(order.id as number)
-  stopTrackTimer()
-  uni.redirectTo({
-    url: '/pages/order/order',
-  })
+const refreshOrderCountdown = () => {
+  if (Number(order.status) !== 1) {
+    countdownStore.showM = 0
+    countdownStore.showS = 0
+    countdownReady.value = true
+    stopOrderCountdown()
+    return
+  }
+  const orderTimeMs = parseOrderTimeMs(order.orderTime)
+  if (!orderTimeMs) {
+    countdownStore.showM = 0
+    countdownStore.showS = 0
+    countdownReady.value = true
+    stopOrderCountdown()
+    return
+  }
+  const remainMs = orderTimeMs + PAY_TIMEOUT_MS - Date.now()
+  if (remainMs <= 0) {
+    countdownStore.showM = 0
+    countdownStore.showS = 0
+    countdownReady.value = true
+    stopOrderCountdown()
+    return
+  }
+  const totalSec = Math.floor(remainMs / 1000)
+  countdownStore.showM = Math.floor(totalSec / 60)
+  countdownStore.showS = totalSec % 60
+  countdownReady.value = true
 }
 
-// 联系商家
-const connectShop = () => {
-  console.log('联系商家')
-  uni.makePhoneCall({
-    phoneNumber: '1999',
-  })
-}
-
-// 支付成功
-const toPay = async () => {
-  console.log('支付成功')
-  // 支付后修改订单状态
-  const payDTO = {
-    orderNumber: order.number as string,
-    payMethod: 1, // 本平台默认微信支付
+const startOrderCountdown = () => {
+  stopOrderCountdown()
+  refreshOrderCountdown()
+  if (Number(order.status) === 1 && (countdownStore.showM > 0 || countdownStore.showS > 0)) {
+    orderCountdownTimer = setInterval(() => {
+      refreshOrderCountdown()
+    }, 1000)
   }
-  await payOrderAPI(payDTO)
-  // 关闭定时器
-  if (countdownStore.timer !== undefined) {
-    clearInterval(countdownStore.timer)
-    countdownStore.timer = undefined
-  }
-  stopTrackTimer()
-  uni.redirectTo({
-    url:
-      '/pages/pay/pay?orderId=' +
-      order.id +
-      '&orderNumber=' +
-      order.number +
-      '&orderAmount=' +
-      order.amount +
-      '&orderTime=' +
-      order.orderTime,
-  })
 }
 </script>
 
 <style lang="less" scoped>
+.page {
+  padding-bottom: 16rpx;
+}
+
 .white_box {
   margin: 20rpx;
-  background-color: #fff;
-  border-radius: 20rpx;
-  // 订单状态
-  .orderDetail {
-    padding: 20rpx 0;
-    font-size: 36rpx;
-    color: #333333;
-    font-weight: bold;
-    text-align: center;
-  }
-  .time_box {
-    // display: flex;
-    // justify-content: center;
-    padding: 20rpx 0;
-    font-size: 24rpx;
-    color: #333333;
-    text-align: center;
-    .time {
-      display: flex;
-      justify-content: center;
-      font-size: 32rpx;
-      color: #666666;
-      font-weight: bold;
-    }
-  }
-  .btn_box {
+  background-color: var(--client-card-bg);
+  border-radius: var(--client-card-radius);
+  padding: 20rpx;
+  box-shadow: var(--client-shadow);
+}
+
+.order_status {
+  padding: 12rpx 0;
+  font-size: 36rpx;
+  color: var(--client-text-main);
+  font-weight: 700;
+  text-align: center;
+}
+
+.time_box {
+  padding: 12rpx 0;
+  font-size: 24rpx;
+  color: var(--client-text-sub);
+  text-align: center;
+
+  .time {
     display: flex;
     justify-content: center;
-    // 再来一单
-    .reOrder {
-      width: 25%;
-      padding: 15rpx 0;
-      border: 1px solid #cccccc;
-      border-radius: 10rpx;
-      margin: 15rpx 10rpx;
-      font-size: 28rpx;
-      color: #333333;
-      text-align: center;
-    }
-    // 立即支付
-    .toPay,
-    .pushOrder {
-      width: 25%;
-      padding: 15rpx 0;
-      border: 1px solid #22ccff;
-      background-color: #22ccff;
-      border-radius: 10rpx;
-      margin: 15rpx 10rpx;
-      font-size: 28rpx;
-      color: #ffffff;
-      text-align: center;
-    }
+    gap: 6rpx;
   }
-  // 菜品列表
-  .order-type {
-    padding: 40rpx 0 10rpx 0;
-    // 菜品列表的每个元素
-    .type_item {
-      display: flex;
-      margin-bottom: 30rpx;
-      .dish_img {
-        width: 100rpx;
-        margin: 0 20rpx 0 32rpx;
-        .dish_img_url {
-          display: block;
-          width: 100rpx;
-          height: 100rpx;
-          border-radius: 8rpx;
-        }
-      }
-      .dish_info {
-        position: relative;
-        flex: 1;
-        margin-right: 20rpx;
-        // margin: 0 20rpx 20rpx 0;
-        // margin-bottom: 200rpx;
-        .dish_name {
-          font-size: 30rpx;
-          font-weight: bold;
-          color: #20232a;
-        }
-        .dish_flavor {
-          font-size: 24rpx;
-          color: #818693;
-          height: 30rpx;
-          line-height: 30rpx;
-          margin-top: 10rpx;
-        }
-        .dish_amount {
-          font-size: 24rpx;
-          color: #818693;
-          height: 30rpx;
-          line-height: 30rpx;
-          margin-top: 10rpx;
-          .ico {
-            font-size: 24rpx;
-          }
-          .dish_number {
-            padding: 10rpx 0;
-            font-size: 24rpx;
-          }
-        }
-        .dish_price {
-          position: absolute;
-          right: 20rpx;
-          bottom: 40rpx;
-          display: flex;
-          font-size: 32rpx;
-          color: #e94e3c;
-          font-family: DIN, DIN-Medium;
-          font-weight: 500;
-          .ico {
-            line-height: 42rpx;
-            font-size: 24rpx;
-          }
-        }
-      }
-    }
-  }
-  // 居中文字
-  .text_center {
+}
+
+.btn_box {
+  display: flex;
+  justify-content: center;
+  gap: 14rpx;
+  margin-top: 10rpx;
+
+  .btn {
+    min-width: 180rpx;
+    padding: 14rpx 0;
+    border-radius: 10rpx;
+    font-size: 28rpx;
     text-align: center;
-    font-size: 32rpx;
-    color: #333333;
-    font-weight: bold;
-    padding: 20rpx 0;
   }
-  .word_text {
+
+  .btn.ghost {
+    border: 1px solid #cbd5e1;
+    color: var(--client-text-main);
+    background: #fff;
+  }
+
+  .btn.primary {
+    border: 1px solid var(--client-accent);
+    background: var(--client-accent);
+    color: #fff;
+  }
+}
+
+.track_info {
+  padding: 16rpx 6rpx 8rpx;
+  font-size: 24rpx;
+  color: var(--client-text-sub);
+}
+
+.section_title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--client-text-main);
+  margin-bottom: 16rpx;
+}
+
+.order_list {
+  .order_item {
     display: flex;
     align-items: center;
-    margin: 0 20rpx 0 30rpx;
-    border-bottom: 1px solid #efefef;
-    height: 120rpx;
-    line-height: 120rpx;
-    .word_left {
-      width: 50%;
-      height: 44rpx;
-      opacity: 1;
-      font-size: 32rpx;
-      text-align: left;
-      color: #333333;
-      line-height: 44rpx;
-      letter-spacing: 0px;
-    }
-    .word_right {
-      width: 50%;
-      height: 44rpx;
-      opacity: 1;
-      font-size: 32rpx;
-      text-align: right;
-      color: #333333;
-      line-height: 44rpx;
-      letter-spacing: 0px;
-      padding-right: 20rpx;
-    }
+    gap: 18rpx;
+    margin-bottom: 16rpx;
   }
-  .all_price {
-    position: relative;
-    margin: 0 16rpx 0 22rpx;
-    height: 120rpx;
-    line-height: 120rpx;
-    .word_right {
-      position: absolute;
-      height: 44rpx;
-      opacity: 1;
-      font-size: 32rpx;
-      text-align: left;
-      color: #333333;
-      line-height: 44rpx;
-      letter-spacing: 0px;
-      top: 30rpx;
-      right: 28rpx;
-    }
-  }
-  .track_map {
-    width: 100%;
-    height: 360rpx;
-    border-radius: 16rpx;
-    overflow: hidden;
-  }
-  .track_info {
-    padding: 16rpx 24rpx 24rpx;
-    font-size: 24rpx;
-    color: #666666;
-  }
-  .bottom_text {
-    display: flex;
-    align-items: center;
-    margin: 0 20rpx 0 30rpx;
+
+  .dish_img {
+    width: 100rpx;
     height: 100rpx;
-    line-height: 100rpx;
-    .text_left {
-      width: 30%;
-      height: 44rpx;
-      opacity: 1;
-      font-size: 32rpx;
-      text-align: left;
-      color: #333333;
-      line-height: 44rpx;
-      letter-spacing: 0px;
-    }
-    .text_right {
-      width: 70%;
-      height: 44rpx;
-      font-size: 24rpx;
-      text-align: right;
-      color: #666666;
-      line-height: 44rpx;
-      letter-spacing: 0px;
-      padding-right: 20rpx;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    border-radius: 10rpx;
+    background: #f1f5f9;
+  }
+
+  .dish_info {
+    flex: 1;
+  }
+
+  .dish_name {
+    font-size: 28rpx;
+    color: var(--client-text-main);
+    font-weight: 600;
+  }
+
+  .dish_flavor,
+  .dish_number {
+    margin-top: 8rpx;
+    font-size: 22rpx;
+    color: var(--client-text-sub);
+  }
+
+  .dish_price {
+    font-size: 28rpx;
+    color: #ef4444;
+    font-weight: 600;
   }
 }
-.pop {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  background-color: #fff;
-  border-radius: 16rpx;
-  height: 576rpx;
-  z-index: 99;
-  width: 640rpx;
-  padding: 30rpx 0;
+
+.line_row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 12rpx 0;
+  border-top: 1px solid #f1f5f9;
+  font-size: 26rpx;
+  color: var(--client-text-sub);
 }
-.title {
+
+.line_address {
+  text-align: right;
+}
+
+.total_row {
+  margin-top: 10rpx;
+  text-align: right;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--client-text-main);
+}
+
+.contact {
   text-align: center;
-  font-size: 34rpx;
-  font-weight: 500;
-  margin-top: 38rpx;
-}
-.tip-img {
-  margin: 0 auto;
-  width: 200rpx;
-  height: 200rpx;
-  margin-top: 64rpx;
-}
-.tip-img image {
-  width: 100%;
-  height: 100%;
-  border-radius: 20px;
-}
-.tip-info {
-  padding: 0 30rpx;
-  font-size: 34rpx;
-  color: #666;
-  margin-top: 32rpx;
-  margin-bottom: 64rpx;
-  text-align: center;
-}
-.sure {
-  width: 100%;
-  border-top: 1rpx solid #d1d1d1;
-  height: 112rpx;
-  text-align: center;
-  line-height: 112rpx;
-  color: #22ccff;
-  font-size: 34rpx;
-  font-weight: 500;
+  font-size: 30rpx;
+  color: var(--client-accent-deep);
+  font-weight: 600;
+  padding: 10rpx 0;
 }
 </style>
 
 <style>
 page {
-  background-color: #f8f8f8;
+  background-color: var(--client-bg-page);
 }
 </style>

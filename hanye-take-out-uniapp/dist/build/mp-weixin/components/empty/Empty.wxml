@@ -1,1 +1,1 @@
-<view class="empty-box data-v-8c78ed17"><view class="img-box data-v-8c78ed17"><image class="data-v-8c78ed17" src="/static/images/table_empty.png" alt=""/><view class="data-v-8c78ed17">{{a}}</view></view></view>
+<view class="empty-box data-v-2c1cd621"><view class="img-box data-v-2c1cd621"><image class="data-v-2c1cd621" src="{{a}}" alt=""/><view class="data-v-2c1cd621">{{b}}</view></view></view>

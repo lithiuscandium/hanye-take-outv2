@@ -85,6 +85,16 @@ export type OrderTrackVO = Partial<{
   dropoffPoint: CampusPointVO
   riderPoint: CampusPointVO
   routePoints: CampusPointVO[]
+  replayPoints: OrderReplayPointVO[]
+}>
+
+export type OrderReplayPointVO = Partial<{
+  seq: number
+  nodeId: number
+  nodeName: string
+  lng: number
+  lat: number
+  reportTime: string
 }>
 
 export type CampusGraphNodeVO = Partial<{
@@ -108,6 +118,7 @@ export type CampusRiderVO = Partial<{
   riderId: number
   riderName: string
   riderPhone: string
+  online: number
   currentNodeId: number
   activeLoad: number
   highlight: number
@@ -119,6 +130,7 @@ export type CampusGraphVO = Partial<{
   dispatchStatus: number
   dispatchStartTimeMs: number
   serverTimeMs: number
+  positionSource: string
   routeText: string
   routeNodeIds: number[]
   nodes: CampusGraphNodeVO[]

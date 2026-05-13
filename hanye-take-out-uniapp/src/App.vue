@@ -13,4 +13,5 @@ onHide(() => {
 
 <style>
 @import '@/static/styles/iconfont.css';
+@import '@/static/styles/client-theme.css';
 </style>

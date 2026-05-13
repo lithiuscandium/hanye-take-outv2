@@ -5,9 +5,11 @@ import fun.cyhgraph.dto.GoodsSalesDTO;
 import fun.cyhgraph.dto.OrderPageDTO;
 import fun.cyhgraph.entity.Order;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,9 @@ public interface OrderMapper {
 
     @Select("select * from orders where id = #{id}")
     Order getById(Integer id);
+
+    @Select("select * from orders where number = #{number} order by id desc limit 1")
+    Order getByNumber(String number);
 
     Page<Order> page(OrderPageDTO orderPageDTO);
 
@@ -54,4 +59,33 @@ public interface OrderMapper {
     Integer countByMap(Map map);
 
     List<GoodsSalesDTO> getSalesTop10(LocalDateTime beginTime, LocalDateTime endTime);
+
+    @Select({"<script>",
+            "select count(1) from orders o",
+            "inner join dispatch_task dt on dt.order_id = o.id",
+            "where dt.rider_id = #{riderId}",
+            "and o.status = 5 and dt.status = 2",
+            "<if test='begin != null'> and o.delivery_time <![CDATA[>=]]> #{begin} </if>",
+            "<if test='end != null'> and o.delivery_time <![CDATA[<]]> #{end} </if>",
+            "</script>"})
+    Integer countCompletedByRider(@Param("riderId") Integer riderId,
+                                  @Param("begin") LocalDateTime begin,
+                                  @Param("end") LocalDateTime end);
+
+    @Select({"<script>",
+            "select sum(o.amount) from orders o",
+            "inner join dispatch_task dt on dt.order_id = o.id",
+            "where dt.rider_id = #{riderId}",
+            "and o.status = 5 and dt.status = 2",
+            "<if test='begin != null'> and o.delivery_time <![CDATA[>=]]> #{begin} </if>",
+            "<if test='end != null'> and o.delivery_time <![CDATA[<]]> #{end} </if>",
+            "</script>"})
+    BigDecimal sumCompletedAmountByRider(@Param("riderId") Integer riderId,
+                                         @Param("begin") LocalDateTime begin,
+                                         @Param("end") LocalDateTime end);
+
+    @Select("select o.* from orders o inner join dispatch_task dt on dt.order_id = o.id " +
+            "where dt.rider_id = #{riderId} and o.status = 5 and dt.status = 2 " +
+            "order by o.delivery_time desc, o.id desc limit #{limit}")
+    List<Order> listCompletedByRider(@Param("riderId") Integer riderId, @Param("limit") Integer limit);
 }

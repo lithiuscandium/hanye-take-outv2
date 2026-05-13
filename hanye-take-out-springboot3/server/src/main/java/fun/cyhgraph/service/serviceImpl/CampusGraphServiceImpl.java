@@ -107,7 +107,7 @@ public class CampusGraphServiceImpl implements CampusGraphService {
         }
 
         String routeText = buildRouteText(routeNodeIds, nodeMap);
-        List<CampusRiderVO> riderVOS = buildRiderMarkers(dispatchTask, focusRiderId, routeNodeIds, edges);
+        List<CampusRiderVO> riderVOS = buildRiderMarkers(dispatchTask, focusRiderId);
         Long dispatchStartTimeMs = null;
         if (dispatchTask != null && dispatchTask.getStatus() != null && dispatchTask.getStatus().equals(DispatchTask.DELIVERING)) {
             LocalDateTime baseTime = dispatchTask.getUpdateTime() == null ? dispatchTask.getAssignTime() : dispatchTask.getUpdateTime();
@@ -122,6 +122,7 @@ public class CampusGraphServiceImpl implements CampusGraphService {
                 .dispatchStatus(dispatchTask == null ? -1 : dispatchTask.getStatus())
                 .dispatchStartTimeMs(dispatchStartTimeMs)
                 .serverTimeMs(System.currentTimeMillis())
+                .positionSource("REPORT")
                 .routeText(routeText)
                 .routeNodeIds(routeNodeIds)
                 .nodes(nodeVOS)
@@ -130,17 +131,11 @@ public class CampusGraphServiceImpl implements CampusGraphService {
                 .build();
     }
 
-    private List<CampusRiderVO> buildRiderMarkers(DispatchTask dispatchTask, Integer focusRiderId, List<Integer> routeNodeIds, List<CampusEdge> edges) {
-        List<Rider> onlineRiders = riderMapper.listOnline();
+    private List<CampusRiderVO> buildRiderMarkers(DispatchTask dispatchTask, Integer focusRiderId) {
+        List<Rider> allRiders = riderMapper.listAll();
         Map<Integer, Rider> riderMap = new HashMap<>();
-        for (Rider rider : onlineRiders) {
+        for (Rider rider : allRiders) {
             riderMap.put(rider.getId(), rider);
-        }
-        if (focusRiderId != null && !riderMap.containsKey(focusRiderId)) {
-            Rider rider = riderMapper.getById(focusRiderId);
-            if (rider != null) {
-                riderMap.put(rider.getId(), rider);
-            }
         }
 
         List<CampusRiderVO> riderVOS = new ArrayList<>();
@@ -150,13 +145,6 @@ public class CampusGraphServiceImpl implements CampusGraphService {
             Integer currentNodeId = rider.getCurrentNodeId();
             if (dispatchTask != null && dispatchTask.getRiderId() != null && dispatchTask.getRiderId().equals(rider.getId())) {
                 highlight = 1;
-                if (dispatchTask.getStatus() != null && dispatchTask.getStatus().equals(DispatchTask.DELIVERING)) {
-                    int idx = resolveProgressIndexByElapsed(dispatchTask, routeNodeIds, edges);
-                    if (!CollectionUtils.isEmpty(routeNodeIds)) {
-                        int safeIdx = Math.max(0, Math.min(idx, routeNodeIds.size() - 1));
-                        currentNodeId = routeNodeIds.get(safeIdx);
-                    }
-                }
             }
             if (focusRiderId != null && focusRiderId.equals(rider.getId())) {
                 highlight = 1;
@@ -165,6 +153,7 @@ public class CampusGraphServiceImpl implements CampusGraphService {
                     .riderId(rider.getId())
                     .riderName(rider.getName())
                     .riderPhone(rider.getPhone())
+                    .online(rider.getStatus() == null ? 0 : rider.getStatus())
                     .currentNodeId(currentNodeId)
                     .activeLoad(activeLoad == null ? 0 : activeLoad)
                     .highlight(highlight)
@@ -173,8 +162,11 @@ public class CampusGraphServiceImpl implements CampusGraphService {
 
         return riderVOS.stream()
                 .sorted((a, b) -> {
-                    int h = Integer.compare(b.getHighlight(), a.getHighlight());
-                    return h != 0 ? h : Integer.compare(a.getRiderId(), b.getRiderId());
+                    int onlineCmp = Integer.compare(
+                            b.getOnline() == null ? 0 : b.getOnline(),
+                            a.getOnline() == null ? 0 : a.getOnline()
+                    );
+                    return onlineCmp != 0 ? onlineCmp : Integer.compare(a.getRiderId(), b.getRiderId());
                 })
                 .collect(Collectors.toList());
     }

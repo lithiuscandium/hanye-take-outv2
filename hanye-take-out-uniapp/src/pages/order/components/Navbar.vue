@@ -21,7 +21,7 @@
         <text class="price">配送费6元</text>
       </view>
       <view class="info2">
-        <text class="address">餐厅地址：广州市番禺区亚运城广场</text>
+        <text class="address">餐厅地址：武汉市洪山区武汉科技大学南8围栏</text>
         <uni-icons @click="phone" custom-prefix="iconfont" type="icon-dianhua" size="20"></uni-icons>
       </view>
     </view>
@@ -33,6 +33,7 @@
 import {getStatusAPI} from '@/api/shop'
 import {onLoad} from '@dcloudio/uni-app'
 import {ref} from 'vue'
+import { quickCallPhone } from '@/utils/client'
 
 // 店铺营业状态
 const status = ref(true)
@@ -51,7 +52,7 @@ const back = () => {
 }
 
 const phone = () => {
-  uni.makePhoneCall({phoneNumber: '1999'})
+  quickCallPhone('1999', '商家电话暂未开放')
 }
 </script>
 

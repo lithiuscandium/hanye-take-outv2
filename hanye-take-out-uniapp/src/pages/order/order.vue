@@ -18,12 +18,11 @@
       <!-- 右侧：菜品/套餐列表 -->
       <scroll-view class="secondary" scroll-y>
         <view class="section">
-          <navigator
+          <view
             v-for="dish in dishList"
             :key="dish.id"
             class="dish"
-            hover-class="none"
-            :url="`/pages/detail/detail?${categoryList[activeIndex].sort < 20 ? 'dishId' : 'setmealId'}=${dish.id}`"
+            @tap="openDishDetail(dish)"
           >
             <image class="image" :src="dish.pic"></image>
             <view class="dishinfo">
@@ -39,6 +38,7 @@
                 class="choosenorm"
                 src="../../static/images/选择规格.png"
                 @tap.stop="chooseNorm(dish)"
+                @click.stop="chooseNorm(dish)"
                 mode="scaleToFill"
               />
               <!-- 2、加减菜品 -->
@@ -48,15 +48,21 @@
                   v-if="getCopies(dish) > 0"
                   src="../../static/icon/sub.png"
                   @tap.stop="subDishAction(dish, '普通')"
+                  @click.stop="subDishAction(dish, '普通')"
                   class="sub"
                 ></image>
                 <!-- 菜品份数 -->
                 <text v-if="getCopies(dish) > 0" class="dish_number">{{ getCopies(dish) }}</text>
                 <!-- 加菜按钮 -->
-                <image src="../../static/icon/add.png" @tap.stop="addDishAction(dish, '普通')" class="add" />
+                <image
+                  src="../../static/icon/add.png"
+                  @tap.stop="addDishAction(dish, '普通')"
+                  @click.stop="addDishAction(dish, '普通')"
+                  class="add"
+                />
               </view>
             </view>
-          </navigator>
+          </view>
         </view>
       </scroll-view>
     </view>
@@ -208,6 +214,15 @@ const getDishOrSetmealList = async (index: number) => {
   }
   console.log(res)
   dishList.value = res.data
+}
+
+const openDishDetail = (dish: DishItem | SetmealItem) => {
+  const currentCategory = categoryList.value[activeIndex.value]
+  const isDish = Number(currentCategory?.sort || 0) < 20
+  const key = isDish ? 'dishId' : 'setmealId'
+  uni.navigateTo({
+    url: `/pages/detail/detail?${key}=${dish.id}`,
+  })
 }
 
 // 查询获取购物车列表

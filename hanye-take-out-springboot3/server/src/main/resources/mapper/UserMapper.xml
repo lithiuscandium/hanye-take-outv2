@@ -4,8 +4,8 @@
 <mapper namespace="fun.cyhgraph.mapper.UserMapper">
 
     <insert id="insert">
-        insert into user (name, openid, phone, gender, id_number, pic, create_time) VALUES
-        (#{name}, #{openid}, #{phone}, #{gender}, #{idNumber}, #{pic}, #{createTime})
+        insert into user (name, openid, phone, password, gender, id_number, pic, create_time) VALUES
+        (#{name}, #{openid}, #{phone}, #{password}, #{gender}, #{idNumber}, #{pic}, #{createTime})
     </insert>
 
     <update id="update">
@@ -16,6 +16,12 @@
             <if test="phone != null">phone = #{phone},</if>
             <if test="pic != null">pic = #{pic}</if>
         </set>
+        where id = #{id}
+    </update>
+
+    <update id="updatePasswordById">
+        update user
+        set password = #{password}
         where id = #{id}
     </update>
 

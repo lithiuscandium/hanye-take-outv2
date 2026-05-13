@@ -27,10 +27,15 @@
       <view class="rider-popup-line">状态：{{ selectedRiderInfo.isMoving ? '行进中' : '待命/驻留' }}</view>
     </view>
 
-    <view class="rider-list" v-if="riderRenderList.length">
-      <view class="rider-item" v-for="item in riderRenderList" :key="`rider-${item.riderId}`" :class="{ active: item.highlight === 1 }">
-        <text class="badge">{{ item.badge }}</text>
-        <text class="txt">{{ item.riderName }}（载单{{ item.activeLoad }}）@ {{ item.nodeName }}</text>
+    <view class="rider-list" v-if="riderSummaryList.length">
+      <view
+        class="rider-item"
+        v-for="item in riderSummaryList"
+        :key="`rider-summary-${item.riderId}`"
+        :class="{ active: item.highlight === 1, online: item.online === 1, offline: item.online !== 1 }"
+      >
+        <text class="badge" :class="{ offline: item.online !== 1 }">{{ item.badge }}</text>
+        <text class="txt">{{ item.riderName }}（{{ item.online === 1 ? '在线' : '离线' }}｜载单{{ item.activeLoad }}）@ {{ item.nodeName }}</text>
       </view>
     </view>
   </view>
@@ -70,6 +75,15 @@ type RiderRender = {
   isMoving: boolean
   badge: string
 }
+type RiderSummary = {
+  riderId: number
+  riderName: string
+  activeLoad: number
+  nodeName: string
+  highlight: number
+  online: number
+  badge: string
+}
 
 const instance = getCurrentInstance()
 const systemInfo = uni.getSystemInfoSync()
@@ -83,7 +97,7 @@ const canvasRect = ref<{ left: number; top: number } | null>(null)
 const riderHitAreas = ref<Array<{ x: number; y: number; r: number; riderId: number }>>([])
 let tickTimer: ReturnType<typeof setInterval> | undefined
 
-const edgeLabel = (edge: CampusGraphEdgeVO) => `${edge.distanceM || 0}m/${edge.costTimeSec || 0}s`
+const edgeLabel = (edge: CampusGraphEdgeVO) => `${edge.distanceM || 0}m`
 
 const graphNodes = computed<NodeCoord[]>(() => {
   const nodes = props.graph?.nodes || []
@@ -187,9 +201,21 @@ const routeMetrics = computed(() => {
   return { segments, totalSec: acc }
 })
 
+const routeDirectionSet = computed(() => {
+  const set = new Set<string>()
+  const ids = (props.graph?.routeNodeIds || []).map((id) => Number(id)).filter((id) => !Number.isNaN(id))
+  for (let i = 0; i < ids.length - 1; i++) {
+    set.add(`${ids[i]}-${ids[i + 1]}`)
+  }
+  return set
+})
+
 const liveElapsedSec = computed(() => {
   const graph = props.graph
   if (!graph || Number(graph.dispatchStatus) !== 1) {
+    return 0
+  }
+  if (String(graph.positionSource || '').toUpperCase() === 'REPORT') {
     return 0
   }
   const startMs = Number(graph.dispatchStartTimeMs || 0)
@@ -211,12 +237,17 @@ const focusRiderId = computed(() => {
 })
 
 const riderRenderList = computed<RiderRender[]>(() => {
-  const riders = props.graph?.riders || []
+  const riders = (props.graph?.riders || []).filter((item) => Number(item.online ?? 1) === 1)
   const nodeMap = nodeCoordMap.value
   const list: RiderRender[] = []
   const dynamicRiderId = focusRiderId.value
 
-  if (Number(props.graph?.dispatchStatus) === 1 && dynamicRiderId > 0 && routeMetrics.value.segments.length) {
+  if (
+    Number(props.graph?.dispatchStatus) === 1 &&
+    dynamicRiderId > 0 &&
+    routeMetrics.value.segments.length &&
+    String(props.graph?.positionSource || '').toUpperCase() !== 'REPORT'
+  ) {
     const rider = riders.find((item) => Number(item.riderId) === dynamicRiderId)
     if (rider) {
       const elapsed = liveElapsedSec.value
@@ -310,6 +341,41 @@ const riderRenderList = computed<RiderRender[]>(() => {
   return list.sort((a, b) => b.highlight - a.highlight)
 })
 
+const riderSummaryList = computed<RiderSummary[]>(() => {
+  const nodeMap = nodeCoordMap.value
+  const movingNodeMap = new Map<number, string>()
+  riderRenderList.value.forEach((item) => {
+    if (item.isMoving) {
+      movingNodeMap.set(Number(item.riderId), item.nodeName || '-')
+    }
+  })
+
+  return (props.graph?.riders || [])
+    .map((item) => {
+      const riderId = Number(item.riderId || 0)
+      const online = Number(item.online ?? 1) === 1 ? 1 : 0
+      const nodeId = Number(item.currentNodeId || 0)
+      const staticNodeName = nodeMap.get(nodeId)?.name || (nodeId > 0 ? `节点${nodeId}` : '-')
+      return {
+        riderId,
+        riderName: item.riderName || '骑手',
+        activeLoad: Number(item.activeLoad || 0),
+        nodeName: movingNodeMap.get(riderId) || staticNodeName,
+        highlight: Number(item.highlight || 0),
+        online,
+        badge: String(riderId || ''),
+      }
+    })
+    .filter((item) => item.riderId > 0)
+    .sort((a, b) => {
+      const onlineCmp = b.online - a.online
+      if (onlineCmp !== 0) {
+        return onlineCmp
+      }
+      return a.riderId - b.riderId
+    })
+})
+
 const selectedRiderInfo = computed(() => {
   if (selectedRiderId.value === null) {
     return null
@@ -386,8 +452,10 @@ const drawMoto = (ctx: UniApp.CanvasContext, rider: RiderRender, selected: boole
 
   ctx.save()
   ctx.setFillStyle('rgba(100,116,139,0.23)')
+  ctx.translate(x, y + 10)
+  ctx.scale(rider.isMoving ? 12 : 10, 3.2)
   ctx.beginPath()
-  ctx.ellipse(x, y + 10, rider.isMoving ? 12 : 10, 3.2, 0, 0, 2 * Math.PI)
+  ctx.arc(0, 0, 1, 0, 2 * Math.PI)
   ctx.fill()
   ctx.restore()
 
@@ -448,7 +516,7 @@ const drawMoto = (ctx: UniApp.CanvasContext, rider: RiderRender, selected: boole
   const dotX = x + 16
   const dotY = y - 12
   ctx.beginPath()
-  ctx.arc(dotX, dotY, 7, 0, 2 * Math.PI)
+  ctx.arc(dotX, dotY, 6, 0, 2 * Math.PI)
   ctx.setFillStyle(rider.highlight === 1 ? '#fef3c7' : '#e2f2ff')
   ctx.fill()
   ctx.setStrokeStyle(rider.highlight === 1 ? '#f59e0b' : '#0ea5e9')
@@ -457,7 +525,7 @@ const drawMoto = (ctx: UniApp.CanvasContext, rider: RiderRender, selected: boole
 
   if (selected) {
     ctx.beginPath()
-    ctx.arc(dotX, dotY, 9.3, 0, 2 * Math.PI)
+    ctx.arc(dotX, dotY, 8, 0, 2 * Math.PI)
     ctx.setStrokeStyle('rgba(245,158,11,0.8)')
     ctx.setLineWidth(1.4)
     ctx.stroke()
@@ -466,8 +534,8 @@ const drawMoto = (ctx: UniApp.CanvasContext, rider: RiderRender, selected: boole
   ctx.setTextAlign('center')
   ctx.setTextBaseline('middle')
   ctx.setFillStyle('#0f172a')
-  ctx.setFontSize(8)
-  ctx.fillText(rider.badge, dotX, dotY + 0.2)
+  ctx.setFontSize(7)
+  ctx.fillText(rider.badge, dotX, dotY + 0.1)
 }
 
 const drawPopupOnCanvas = (ctx: UniApp.CanvasContext, rider: RiderRender) => {
@@ -502,6 +570,45 @@ const drawPopupOnCanvas = (ctx: UniApp.CanvasContext, rider: RiderRender) => {
   ctx.fillText(`状态：${rider.isMoving ? '行进中' : '待命/驻留'}`, x + 10, y + 75)
 }
 
+const drawFlowArrows = (
+  ctx: UniApp.CanvasContext,
+  fromNode: NodeCoord,
+  toNode: NodeCoord,
+) => {
+  const dx = toNode.x - fromNode.x
+  const dy = toNode.y - fromNode.y
+  const length = Math.sqrt(dx * dx + dy * dy)
+  if (length < 32) {
+    return
+  }
+
+  const ux = dx / length
+  const uy = dy / length
+  const nx = -uy
+  const ny = ux
+  const spacing = 78
+  const offset = (nowMs.value / 26) % spacing
+
+  ctx.setFillStyle('rgba(3, 105, 161, 0.92)')
+  for (let dist = offset; dist < length; dist += spacing) {
+    if (dist < 16 || dist > length - 12) {
+      continue
+    }
+    const px = fromNode.x + ux * dist
+    const py = fromNode.y + uy * dist
+    const head = 5.2
+    const tail = 3.4
+    const half = 2.8
+
+    ctx.beginPath()
+    ctx.moveTo(px + ux * head, py + uy * head)
+    ctx.lineTo(px - ux * tail + nx * half, py - uy * tail + ny * half)
+    ctx.lineTo(px - ux * tail - nx * half, py - uy * tail - ny * half)
+    ctx.closePath()
+    ctx.fill()
+  }
+}
+
 const drawGraph = () => {
   const ctx = uni.createCanvasContext(canvasId, instance?.proxy as any)
   const graph = props.graph
@@ -529,20 +636,36 @@ const drawGraph = () => {
     const fromNode = nodeMap.get(Number(edge.fromNodeId))
     const toNode = nodeMap.get(Number(edge.toNodeId))
     if (!fromNode || !toNode) return
+    const fromId = Number(edge.fromNodeId)
+    const toId = Number(edge.toNodeId)
+    const highlight = Number(edge.highlight || 0) === 1
     ctx.beginPath()
     ctx.moveTo(fromNode.x, fromNode.y)
     ctx.lineTo(toNode.x, toNode.y)
-    if (edge.highlight === 1) {
+    if (highlight) {
       ctx.setStrokeStyle('#0ea5e9')
       ctx.setLineWidth(2.8)
-      ctx.setLineDash([9, 7])
+      ctx.setLineDash([9, 7], -((nowMs.value / 56) % 16))
     } else {
       ctx.setStrokeStyle('#94a3b8')
       ctx.setLineWidth(1.9)
-      ctx.setLineDash([])
+      ctx.setLineDash([], 0)
     }
     ctx.stroke()
-    ctx.setLineDash([])
+    ctx.setLineDash([], 0)
+
+    const status = Number(graph?.dispatchStatus || -1)
+    if (highlight && (status === 0 || status === 1)) {
+      const routeKey = `${fromId}-${toId}`
+      const reverseKey = `${toId}-${fromId}`
+      if (routeDirectionSet.value.has(routeKey)) {
+        drawFlowArrows(ctx, fromNode, toNode)
+      } else if (routeDirectionSet.value.has(reverseKey)) {
+        drawFlowArrows(ctx, toNode, fromNode)
+      } else {
+        drawFlowArrows(ctx, fromNode, toNode)
+      }
+    }
   })
 
   edges.forEach((edge) => {
@@ -634,7 +757,7 @@ const onCanvasTouch = async (e: any) => {
 }
 
 watch(
-  () => [props.graph, riderRenderList.value, selectedRiderId.value],
+  () => [props.graph, riderRenderList.value, selectedRiderId.value, nowMs.value],
   () => {
     nextTick(() => {
       drawGraph()
@@ -768,6 +891,14 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.rider-item.online .txt {
+  color: #0369a1;
+}
+
+.rider-item.offline .txt {
+  color: #64748b;
+}
+
 .rider-item .badge {
   width: 24rpx;
   height: 24rpx;
@@ -778,6 +909,10 @@ onBeforeUnmount(() => {
   font-size: 16rpx;
   text-align: center;
   font-weight: 700;
+}
+
+.rider-item .badge.offline {
+  background: #94a3b8;
 }
 
 .rider-item .txt {

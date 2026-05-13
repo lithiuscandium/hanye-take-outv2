@@ -1,6 +1,7 @@
 package fun.cyhgraph.config;
 
 import fun.cyhgraph.interceptor.JwtTokenAdminInterceptor;
+import fun.cyhgraph.interceptor.JwtTokenRiderInterceptor;
 import fun.cyhgraph.interceptor.JwtTokenUserInterceptor;
 import fun.cyhgraph.json.JacksonObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,8 @@ public class WebMvcConfiguration extends WebMvcConfigurationSupport {
     private JwtTokenAdminInterceptor jwtTokenAdminInterceptor;
     @Autowired
     private JwtTokenUserInterceptor jwtTokenUserInterceptor;
+    @Autowired
+    private JwtTokenRiderInterceptor jwtTokenRiderInterceptor;
 
     /**
      * 配置，添加自定义拦截器
@@ -37,6 +40,10 @@ public class WebMvcConfiguration extends WebMvcConfigurationSupport {
                 .addPathPatterns("/user/**")
                 .excludePathPatterns("/user/user/login")
                 .excludePathPatterns("/user/shop/status");
+        registry.addInterceptor(jwtTokenRiderInterceptor)
+                .addPathPatterns("/rider/**")
+                .excludePathPatterns("/rider/auth/login")
+                .excludePathPatterns("/rider/auth/options");
     }
 
     /**

@@ -1,0 +1,1 @@
+import{h as a}from"./http.7ff8a5ef.js";const t=t=>a({method:"POST",url:"/user/cart/add",data:t}),r=t=>a({method:"PUT",url:"/user/cart/sub",data:t}),s=()=>a({method:"GET",url:"/user/cart/list"}),e=()=>a({method:"DELETE",url:"/user/cart/clean"});export{t as a,e as c,s as g,r as s};

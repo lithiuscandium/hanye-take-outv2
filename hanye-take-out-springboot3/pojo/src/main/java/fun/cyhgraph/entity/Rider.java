@@ -24,6 +24,18 @@ public class Rider implements Serializable {
     private String name;
     private String phone;
     /**
+     * H5 账号登录密码（SHA-256）
+     */
+    private String password;
+    /**
+     * 绑定的微信 openid
+     */
+    private String wxOpenid;
+    /**
+     * 首次绑定码（模拟账号口令）
+     */
+    private String bindCode;
+    /**
      * 1-在线 0-离线
      */
     private Integer status;
@@ -42,4 +54,3 @@ public class Rider implements Serializable {
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }
-

@@ -1,6 +1,11 @@
 {
   "navigationBarTitleText": "骑手调度台",
   "usingComponents": {
-    "campus-graph-canvas": "../../components/campus/CampusGraphCanvas"
+    "campus-graph-canvas": "../../components/campus/CampusGraphCanvas",
+    "rider-income-panel": "../../components/rider/RiderIncomePanel",
+    "rider-task-list": "../../components/rider/RiderTaskList",
+    "rider-task-detail": "../../components/rider/RiderTaskDetail",
+    "rider-replay-panel": "../../components/rider/RiderReplayPanel",
+    "rider-bill-list": "../../components/rider/RiderBillList"
   }
 }

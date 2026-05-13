@@ -35,5 +35,6 @@ public class OrderTrackVO implements Serializable {
     private CampusPointVO riderPoint;
     @Builder.Default
     private List<CampusPointVO> routePoints = new ArrayList<>();
+    @Builder.Default
+    private List<TrackReplayPointVO> replayPoints = new ArrayList<>();
 }
-

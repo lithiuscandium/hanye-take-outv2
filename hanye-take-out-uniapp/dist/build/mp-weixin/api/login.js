@@ -1,1 +1,1 @@
-"use strict";const t=require("../utils/http.js");exports.loginAPI=e=>t.http({method:"POST",url:"/user/user/login",data:{code:e}});
+"use strict";const r=require("../utils/http.js"),e=require("./rider.js");exports.roleLoginAPI=o=>{return"RIDER"===o.role?e.riderLoginAPI(o.code,Number(o.riderId),o.bindCode):(t=o.code,r.http({method:"POST",url:"/user/user/login",data:{code:t}}));var t};

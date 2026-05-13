@@ -108,7 +108,7 @@
             <image src="../../static/icon/close.png" class="close_img" />
           </view>
         </view>
-        <picker-view class="picker" indicator-style="height: 50px;" :value="cookers" @change="pickerChange">
+        <picker-view class="picker" indicator-style="height: 50px;" :value="pickerValue" @change="pickerChange">
           <picker-view-column>
             <view v-for="item in cookers" :key="item" style="line-height: 50px; text-align: center">
               {{ item === -1 ? '无需餐具' : item === 0 ? '商家依据餐量提供' : item === 11 ? '10份以上' : item + '份' }}
@@ -119,9 +119,9 @@
           <view class="after_action">
             <label class="checkbox">
               <radio class="radio" color="#00aaff" value="cb" :checked="radioStatus" @click="radioChange" />
-              {{ cookerNum === -2 || cookerNum === -1 ? '以后都无需餐具' : '以后都需要餐具，商家依据餐量提供' }}
+              {{ cookerNum === -1 ? '以后都无需餐具' : '以后都需要餐具，商家依据餐量提供' }}
             </label>
-            <button class="comfirm_btn" @click="openCooker = !openCooker">确定</button>
+            <button class="comfirm_btn" @click="confirmCooker">确定</button>
           </view>
         </view>
       </view>
@@ -159,8 +159,9 @@ const estimatedDeliveryTime = ref('')
 const platform = ref('ios')
 
 const openCooker = ref(false)
-const cookerNum = ref(-2)
+const cookerNum = ref(0)
 const cookers = ref([-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+const pickerValue = ref([0])
 
 const radioStatus = ref(false)
 
@@ -205,9 +206,10 @@ onLoad(async (options: any) => {
   // 默认选择的餐具状态
   if (store.defaultCook === '无需餐具') {
     cookerNum.value = -1
-  } else if (store.defaultCook === '商家依据餐量提供') {
+  } else {
     cookerNum.value = 0
   }
+  syncPickerValue()
 })
 
 onShow(async (options: any) => {
@@ -302,19 +304,29 @@ const goRemark = () => {
 }
 // 选择餐具
 const chooseCooker = () => {
+  syncPickerValue()
   openCooker.value = true
+}
+
+const syncPickerValue = () => {
+  const idx = cookers.value.findIndex((item) => item === cookerNum.value)
+  pickerValue.value = [idx >= 0 ? idx : 0]
+}
+
+const confirmCooker = () => {
+  openCooker.value = false
 }
 // 餐具对应信息
 const getCookerInfo = () => {
-  if (cookerNum.value === -2) return '请依据实际情况填写，避免浪费'
-  else if (cookerNum.value === -1) return '无需餐具'
+  if (cookerNum.value === -1) return '无需餐具'
   else if (cookerNum.value === 0) return '商家依据餐量提供'
   else if (cookerNum.value === 11) return '10份以上'
   else return cookerNum.value + '份'
 }
 const pickerChange = (ev: any) => {
-  console.log(ev.detail.value)
-  cookerNum.value = ev.detail.value[0] - 1
+  const pickerIndex = ev.detail.value[0]
+  pickerValue.value = [pickerIndex]
+  cookerNum.value = cookers.value[pickerIndex]
 }
 // 改变radio状态，顺便改变store里默认餐具选择的状态
 const radioChange = () => {
@@ -350,14 +362,7 @@ const payOrderHandle = async () => {
     })
     return false
   }
-  // 餐具： -2未选择，-1无需餐具，0商家依据餐量提供，其他数字具体数量
-  if (cookerNum.value === -2) {
-    uni.showToast({
-      title: '请选择餐具份数',
-      icon: 'none',
-    })
-    return false
-  }
+  // 餐具： -1无需餐具，0商家依据餐量提供（默认），其他数字具体数量
   console.log('我传地址id了啊2--------------', addressId.value)
   const params = {
     payMethod: 1,

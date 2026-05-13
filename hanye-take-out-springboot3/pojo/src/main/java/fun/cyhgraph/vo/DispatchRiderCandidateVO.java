@@ -41,4 +41,14 @@ public class DispatchRiderCandidateVO implements Serializable {
     private Integer currentNodeId;
 
     private String currentNodeName;
+
+    /**
+     * 骑手速度（m/s）
+     */
+    private BigDecimal speedMps;
+
+    /**
+     * 在线状态：1在线，0离线
+     */
+    private Integer online;
 }
